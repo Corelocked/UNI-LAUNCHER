@@ -8,7 +8,7 @@ import { Icon } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
 
 export function primarySource(game: GameView) {
-  // Backend orders sources installed-first.
+  // The library ranks installed copies first and honors the preferred copy within each group.
   return game.sources[0];
 }
 
@@ -41,24 +41,53 @@ function cardHandlers(props: CardProps) {
   };
 }
 
+/** Unified top-right status strip: Playing, Update, and Favorite never overlap. */
+function CardStatusRow(props: { game: GameView }) {
+  const isPlaying = () => store.playing().has(props.game.id);
+  const update = () => props.game.sources.find((s) => s.update)?.update;
+  return (
+    <Show when={isPlaying() || update() || props.game.favorite}>
+      <div class="card-status-row">
+        <Show when={isPlaying()}>
+          <span class="card-live">
+            <span class="live-dot" /> Playing
+          </span>
+        </Show>
+        <Show when={!isPlaying() && update()}>
+          {(u) => (
+            <span class="card-update" classList={{ active: u().status === "downloading" }} title={updateLabel(u())}>
+              {u().status === "downloading" ? "Updating" : "Update"}
+            </span>
+          )}
+        </Show>
+        <Show when={props.game.favorite}>
+          <span class="card-fav" title="Favorite">
+            <Icon name="star" size={12} solid />
+          </span>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
 function PlayOrState(props: CardProps) {
   return (
-    <Show when={!store.playing().has(props.game.id)} fallback={<span class="card-live"><span class="live-dot" /> Playing</span>}>
-    <Show
-      when={props.game.installed}
-      fallback={<span class="card-state">{props.game.sources.some((s) => s.can_install) ? "Not installed" : "Unavailable"}</span>}
-    >
-      <button
-        class="card-play"
-        title="Play"
-        onClick={(e) => {
-          e.stopPropagation();
-          props.onPlay();
-        }}
+    <Show when={!store.playing().has(props.game.id)}>
+      <Show
+        when={props.game.installed}
+        fallback={<span class="card-state">{props.game.sources.some((s) => s.can_install) ? "Not installed" : "Unavailable"}</span>}
       >
-        <Icon name="play" size={16} solid />
-      </button>
-    </Show>
+        <button
+          class="card-play"
+          title="Play"
+          onClick={(e) => {
+            e.stopPropagation();
+            props.onPlay();
+          }}
+        >
+          <Icon name="play" size={15} solid />
+        </button>
+      </Show>
     </Show>
   );
 }
@@ -73,6 +102,7 @@ export function Art(props: {
   title: string;
   class?: string;
   fit?: "cover" | "contain";
+  onError?: () => void;
 }) {
   const [loaded, setLoaded] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
@@ -102,6 +132,7 @@ export function Art(props: {
         onError={() => {
           setLoaded(false);
           if (props.fallback && !failed()) setFailed(true);
+          else props.onError?.();
         }}
       />
     </Show>
@@ -125,7 +156,16 @@ export function TileArt(props: { game: GameView }) {
   );
 }
 
-/** Portrait box-art card (grid layout). */
+/** "Steam · 42 h" style line: where the game lives plus the most useful detail. */
+export function gameLine(game: GameView): string {
+  const s = primarySource(game);
+  if (!s) return "";
+  const access = s.access === "subscription" ? "Subscription" : s.owned || s.access === "owned" ? "Owned" : null;
+  const detail = s.subtitle ?? (game.playtime_secs ? duration(game.playtime_secs) : access);
+  return detail ? `${PLATFORMS[s.platform].name} · ${detail}` : PLATFORMS[s.platform].name;
+}
+
+/** Portrait box-art card (Covers layout). */
 export function GameCard(props: CardProps) {
   return (
     <div
@@ -140,32 +180,22 @@ export function GameCard(props: CardProps) {
         </Show>
         <Art src={artUrl(props.game.cover)} title={props.game.title} />
         <div class="card-badges">
-          <For each={gamePlatforms(props.game)}>{(p) => <PlatformBadge platform={p} size="md" />}</For>
+          <For each={gamePlatforms(props.game)}>{(p) => <PlatformBadge platform={p} size="sm" />}</For>
         </div>
-        <Show when={props.game.favorite}>
-          <span class="card-fav" title="Favorite">★</span>
-        </Show>
+        <CardStatusRow game={props.game} />
         <PlayOrState {...props} />
       </div>
       <div class="card-meta">
         <div class="card-title" title={props.game.title}>
           {props.game.title}
         </div>
-        <div class="card-sub">{primarySource(props.game)?.subtitle ?? "\u00a0"}</div>
+        <div class="card-sub">{gameLine(props.game) || "\u00a0"}</div>
       </div>
     </div>
   );
 }
 
-/** "Steam · 42 h" style line: where the game lives plus the most useful detail. */
-export function gameLine(game: GameView): string {
-  const s = primarySource(game);
-  if (!s) return "";
-  const detail = s.subtitle ?? (game.playtime_secs ? duration(game.playtime_secs) : null);
-  return detail ? `${PLATFORMS[s.platform].name} · ${detail}` : PLATFORMS[s.platform].name;
-}
-
-/** Wide key-art tile with the title over the image (tiles layout and Home). */
+/** Wide key-art tile with the title over the image (Tiles layout and Home). */
 export function Tile(props: CardProps & { home?: boolean }) {
   return (
     <div
@@ -186,23 +216,9 @@ export function Tile(props: CardProps & { home?: boolean }) {
         <div class="card-badges">
           <For each={gamePlatforms(props.game)}>{(p) => <PlatformBadge platform={p} size="sm" />}</For>
         </div>
-        <Show when={props.game.favorite}>
-          <span class="card-fav" title="Favorite">★</span>
-        </Show>
-        <Show when={props.game.sources.find((s) => s.update)?.update}>
-          {(u) => (
-            <span class="card-update" classList={{ active: u().status === "downloading" }} title={updateLabel(u())}>
-              {u().status === "downloading" ? "Updating" : "Update"}
-            </span>
-          )}
-        </Show>
+        <CardStatusRow game={props.game} />
         <Show when={!props.home}>
           <PlayOrState {...props} />
-        </Show>
-        <Show when={props.home && store.playing().has(props.game.id)}>
-          <span class="card-live">
-            <span class="live-dot" /> Playing
-          </span>
         </Show>
       </div>
     </div>

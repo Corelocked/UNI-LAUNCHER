@@ -40,7 +40,8 @@ impl Library {
                 params![title, sort_title(&title), now],
             )?;
             let game_id = tx.last_insert_rowid();
-            let mut game = DiscoveredGame::new(format!("manual-{game_id}"), &title, LaunchSpec::exec(&program, args));
+            let uid:String=tx.query_row("SELECT 'manual:' || lower(hex(randomblob(16)))", [], |r|r.get(0))?;
+            let mut game = DiscoveredGame::new(uid, &title, LaunchSpec::exec(&program, args));
             game.install_dir = program.parent().map(PathBuf::from);
             let source_id = insert_source(&tx, game_id, PlatformId::Manual, &game, now, Signal::Installed)?;
             // Manual games can still get artwork from SteamGridDB by title.
@@ -93,7 +94,12 @@ impl Library {
             }
             tx.execute("UPDATE game_sources SET game_id = ?1 WHERE game_id = ?2", params![into, from])?;
             tx.execute(
-                "UPDATE games SET favorite = MAX(favorite, (SELECT favorite FROM games WHERE id = ?2)) WHERE id = ?1",
+                "UPDATE games SET favorite = MAX(favorite, (SELECT favorite FROM games WHERE id = ?2)),
+                 preferred_source = COALESCE(preferred_source, (SELECT preferred_source FROM games WHERE id = ?2)),
+                 local_coop = MAX(local_coop, (SELECT local_coop FROM games WHERE id = ?2)),
+                 queue_position = COALESCE(queue_position, (SELECT queue_position FROM games WHERE id = ?2)),
+                 finished_at = CASE WHEN progress = '' THEN (SELECT finished_at FROM games WHERE id = ?2) ELSE finished_at END,
+                 progress = CASE WHEN progress = '' THEN (SELECT progress FROM games WHERE id = ?2) ELSE progress END WHERE id = ?1",
                 params![into, from],
             )?;
             tx.execute(
@@ -134,7 +140,10 @@ impl Library {
             let new_id = tx.last_insert_rowid();
             tx.execute("UPDATE game_sources SET game_id = ?1 WHERE id = ?2", params![new_id, source_id])?;
             // The remaining game must not re-absorb future same-title sources either.
-            tx.execute("UPDATE games SET dedup_key = NULL WHERE id = ?1", [game_id])?;
+            tx.execute(
+                "UPDATE games SET dedup_key = NULL, preferred_source = NULLIF(preferred_source, ?2) WHERE id = ?1",
+                params![game_id, source_id],
+            )?;
             tx.commit()?;
             Ok(new_id)
         })

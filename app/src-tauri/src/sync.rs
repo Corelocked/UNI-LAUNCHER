@@ -67,6 +67,22 @@ impl LibrarySync {
         Ok(report)
     }
 
+    pub async fn retry_account(&self, app: &AppHandle, id: i64) -> ugl_core::Result<()> {
+        let _guard = self.lock.lock().await;
+        let state = app.state::<AppState>();
+        let report = state.library.sync_account(id).await?;
+        state.artwork.kick(app);
+        tray::refresh(app);
+        let _ = app.emit(EVENT_ACCOUNTS_SYNCED, [report]);
+        Ok(())
+    }
+
+    pub async fn scan_local(&self, app: &AppHandle) -> ugl_core::Result<()> {
+        let _guard = self.lock.lock().await;
+        self.scan_locked(app).await?;
+        Ok(())
+    }
+
     async fn scan_locked(&self, app: &AppHandle) -> ugl_core::Result<Vec<PlatformScan>> {
         let state = app.state::<AppState>();
         let report = state.library.scan().await?;

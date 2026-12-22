@@ -2,6 +2,7 @@ import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { bytes, relativeTime, when } from "../format";
 import { store } from "../store";
 import type { SaveChoice, SaveConflict } from "../types";
+import { Icon } from "./Icon";
 
 /** Both this PC and a backup changed since the last sync: the user picks which save to keep. */
 export function ConflictDialog(props: { conflict: SaveConflict }) {
@@ -29,7 +30,12 @@ export function ConflictDialog(props: { conflict: SaveConflict }) {
   return (
     <div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && !busy() && cancel()}>
       <div class="modal conflict" role="alertdialog" aria-labelledby="conflict-title">
-        <h3 id="conflict-title">Which save do you want to play with?</h3>
+        <div class="modal-head">
+          <h3 id="conflict-title">Which save do you want to play with?</h3>
+          <button type="button" class="icon-btn-flat" title="Close (Esc)" disabled={busy()} onClick={cancel}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
         <p class="hint">
           The saves of <strong>{c().title}</strong> changed on this PC and in a backup since they were last in sync. Whichever
           you don't pick is kept in the backup history, so nothing is lost.

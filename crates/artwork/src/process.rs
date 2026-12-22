@@ -3,31 +3,37 @@ use image::{DynamicImage, GenericImageView};
 use std::path::Path;
 use ugl_core::ArtKind;
 
-/// Largest width kept per slot. Covers are shown ≤ ~260 css px wide, so 400 px
-/// covers 1.5× displays. Heroes are the full-window Home background: Steam's
-/// 3840x1240 hero at 3200 px is ~1030 px tall, enough for a maximised 1080p window.
-/// Logos are drawn up to 480 css px wide on Home, so 960 px for 2× displays.
+/// Largest width kept per slot.
+/// * Covers: 600 px matches Steam's 600×900 native library capsule and stays razor-sharp on HiDPI displays.
+/// * Heroes: up to 3200 px for full-bleed 1440p/4K Home backdrops.
+/// * Logos: up to 1280 px for crisp transparent title art on HiDPI Home screens.
+///
 /// The recommended upload sizes in the UI (`app/src/artSpec.ts`) follow these.
 fn max_width(kind: ArtKind) -> u32 {
     match kind {
-        ArtKind::Cover => 400,
+        ArtKind::Cover => 600,
         ArtKind::Hero => 3200,
-        ArtKind::Logo => 960,
+        ArtKind::Logo => 1280,
     }
 }
 
-/// Grid tiles show heroes ~250-400 css px wide; a separate small rendition keeps
-/// a screenful of tiles from decoding dozens of full-size images.
-const HERO_THUMB_WIDTH: u32 = 960;
+/// Grid tiles show heroes ~260–440 css px wide; 1280 px keeps them crisp at 2×–3× DPI
+/// without decoding full 3200 px backdrops for every tile.
+const HERO_THUMB_WIDTH: u32 = 1280;
 
 /// `12-hero.webp` -> `12-hero.thumb.webp`.
 pub fn thumb_path(out: &Path) -> std::path::PathBuf {
     out.with_extension("thumb.webp")
 }
 
-const QUALITY: f32 = 80.0;
+fn quality(kind: ArtKind) -> f32 {
+    match kind {
+        ArtKind::Logo => 92.0,
+        ArtKind::Cover | ArtKind::Hero => 88.0,
+    }
+}
 
-/// Decode, downscale and write a lossy WebP. Writes to a temp file and renames
+/// Decode, downscale and write a high-quality WebP. Writes to a temp file and renames
 /// so the UI never sees a half-written image.
 pub fn encode_to(bytes: &[u8], kind: ArtKind, out: &Path) -> Result<(), String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
@@ -64,26 +70,26 @@ pub fn encode_custom(bytes: &[u8], kind: ArtKind, out: &Path) -> Result<(u32, u3
 
 fn write_webp(img: &DynamicImage, kind: ArtKind, out: &Path) -> Result<(), String> {
     let (w, h) = img.dimensions();
+    let q = quality(kind);
     let encoded = if kind == ArtKind::Logo || img.color().has_alpha() {
         let rgba = img.to_rgba8();
-        webp::Encoder::from_rgba(&rgba, w, h).encode(QUALITY).to_vec()
+        webp::Encoder::from_rgba(&rgba, w, h).encode(q).to_vec()
     } else {
         let rgb = img.to_rgb8();
-        webp::Encoder::from_rgb(&rgb, w, h).encode(QUALITY).to_vec()
+        webp::Encoder::from_rgb(&rgb, w, h).encode(q).to_vec()
     };
     let tmp = out.with_extension("tmp");
     std::fs::write(&tmp, &encoded).map_err(|e| format!("write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, out).map_err(|e| format!("rename {}: {e}", out.display()))
 }
 
-/// Re-encode a user-picked theme background: at most 1920 px wide, lossy WebP.
-/// Keeps `.theme` files small enough to share.
+/// Re-encode a user-picked theme background: at most 2560 px wide, crisp WebP.
 pub fn encode_background(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("not a supported image: {e}"))?;
-    let img = downscale(img, 1920);
+    let img = downscale(img, 2560);
     let (w, h) = img.dimensions();
     let rgb = img.to_rgb8();
-    Ok(webp::Encoder::from_rgb(&rgb, w, h).encode(76.0).to_vec())
+    Ok(webp::Encoder::from_rgb(&rgb, w, h).encode(84.0).to_vec())
 }
 
 fn downscale(img: DynamicImage, max_w: u32) -> DynamicImage {
@@ -92,7 +98,7 @@ fn downscale(img: DynamicImage, max_w: u32) -> DynamicImage {
         return img;
     }
     let new_h = ((h as f64) * (max_w as f64) / (w as f64)).round().max(1.0) as u32;
-    img.resize_exact(max_w, new_h, FilterType::Triangle)
+    img.resize_exact(max_w, new_h, FilterType::Lanczos3)
 }
 
 #[cfg(test)]
@@ -108,7 +114,7 @@ mod tests {
         encode_to(&png, ArtKind::Cover, &out).unwrap();
         let decoded = image::open(&out).unwrap();
         std::fs::remove_file(&out).ok();
-        assert_eq!(decoded.dimensions(), (400, 600));
+        assert_eq!(decoded.dimensions(), (600, 900));
     }
 
     #[test]
@@ -123,20 +129,20 @@ mod tests {
         std::fs::remove_file(&out).ok();
         std::fs::remove_file(thumb_path(&out)).ok();
         assert_eq!(full, (3200, 1033));
-        assert_eq!(thumb, (960, 310));
+        assert_eq!(thumb, (1280, 413));
     }
 
     #[test]
     fn custom_art_reports_the_picked_size() {
-        let img = DynamicImage::new_rgba8(1200, 360);
+        let img = DynamicImage::new_rgba8(1600, 480);
         let mut png = Vec::new();
         img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         let out = std::env::temp_dir().join(format!("ugl-custom-test-{}.webp", std::process::id()));
         let size = encode_custom(&png, ArtKind::Logo, &out).unwrap();
         let stored = image::open(&out).unwrap().dimensions();
         std::fs::remove_file(&out).ok();
-        assert_eq!(size, (1200, 360));
-        assert_eq!(stored, (960, 288));
+        assert_eq!(size, (1600, 480));
+        assert_eq!(stored, (1280, 384));
         assert!(encode_custom(b"nope", ArtKind::Cover, &out).is_err());
     }
 

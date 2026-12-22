@@ -1,0 +1,14 @@
+[package]
+name = "ugl-ea"
+description = "EA app connector: installed games from their install manifests, launched by executable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+quick-xml.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

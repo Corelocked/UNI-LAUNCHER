@@ -20,6 +20,7 @@ pub enum Store {
     Epic,
     Gog,
     Microsoft,
+    Uplay,
     Other,
 }
 
@@ -31,6 +32,7 @@ impl Store {
             Self::Epic => Some("epic"),
             Self::Gog => Some("gog"),
             Self::Microsoft => Some("microsoft"),
+            Self::Uplay => Some("uplay"),
             Self::Other => None,
         }
     }

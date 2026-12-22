@@ -141,6 +141,8 @@ pub(crate) fn parse(body: &serde_json::Value, now: i64) -> Result<Vec<StoreItem>
                 original: p.original_price,
                 final_: 0,
                 discount_percent: 100,
+                formatted_final: None,
+                formatted_original: None,
             });
             Some(StoreItem {
                 store: StoreId::Epic,
@@ -153,6 +155,7 @@ pub(crate) fn parse(body: &serde_json::Value, now: i64) -> Result<Vec<StoreItem>
                 free_from: Some(from),
                 free_until: Some(until),
                 discount_until: None,
+                details: None,
             })
         })
         .collect())

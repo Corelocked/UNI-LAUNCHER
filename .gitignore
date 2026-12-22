@@ -2,6 +2,8 @@
 target/
 node_modules/
 app/dist/
+app/test-results/
+app/playwright-report/
 app/src-tauri/gen/
 
 # Local data and previews

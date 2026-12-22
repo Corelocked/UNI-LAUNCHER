@@ -15,7 +15,6 @@ mod art;
 
 pub use art::cached_version_art;
 
-use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -156,7 +155,7 @@ fn read_clusters_db(path: &Path) -> std::result::Result<Vec<Cluster>, String> {
     if !path.is_file() {
         return Err("user_data.db not found".into());
     }
-    let conn = open_read_only(path)?;
+    let conn = ugl_core::util::open_sqlite_read_only(path)?;
     let mut stmt = conn
         .prepare(
             "SELECT name, folder_name, mc_version, mc_loader, stage, last_played, overall_played, cover_path
@@ -181,37 +180,6 @@ fn read_clusters_db(path: &Path) -> std::result::Result<Vec<Cluster>, String> {
         })
         .map_err(|e| e.to_string())?;
     rows.collect::<std::result::Result<Vec<_>, _>>().map_err(|e| e.to_string())
-}
-
-/// Open without ever writing. A plain read-only open can fail on a WAL
-/// database when OneClient is closed (no `-shm` file); `immutable=1` then
-/// reads the checkpointed file without taking locks.
-fn open_read_only(path: &Path) -> std::result::Result<Connection, String> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
-    let plain = Connection::open_with_flags(path, flags).and_then(|c| {
-        c.busy_timeout(std::time::Duration::from_secs(2))?;
-        c.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()))?;
-        Ok(c)
-    });
-    plain.or_else(|first| {
-        tracing::debug!("read-only open failed ({first}), retrying immutable");
-        Connection::open_with_flags(format!("file:{}?immutable=1", uri_path(path)), flags).map_err(|e| e.to_string())
-    })
-}
-
-fn uri_path(path: &Path) -> String {
-    let raw = path.to_string_lossy().replace('\\', "/");
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        match ch {
-            ' ' => out.push_str("%20"),
-            '#' => out.push_str("%23"),
-            '?' => out.push_str("%3F"),
-            '%' => out.push_str("%25"),
-            c => out.push(c),
-        }
-    }
-    if out.as_bytes().get(1) == Some(&b':') { format!("/{out}") } else { out }
 }
 
 fn list_cluster_folders(dir: &Path) -> Vec<Cluster> {
@@ -302,7 +270,7 @@ mod tests {
         std::fs::write(&exe, b"").unwrap();
         std::fs::write(root.join("settings.json"), serde_json::json!({ "data_dir": data }).to_string()).unwrap();
         {
-            let db = Connection::open(data.join("user_data.db")).unwrap();
+            let db = rusqlite::Connection::open(data.join("user_data.db")).unwrap();
             db.execute_batch(
                 "PRAGMA journal_mode=WAL;
                  CREATE TABLE clusters (id INTEGER PRIMARY KEY, name TEXT, folder_name TEXT, mc_version TEXT,

@@ -1,9 +1,11 @@
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
+import { ask } from "../dialogs";
 import { For, Show, createResource, createSignal } from "solid-js";
 import { api } from "../api";
 import { bytes, relativeTime, when } from "../format";
 import { store } from "../store";
 import type { GameSaves, GameView, SnapshotReason, SnapshotView } from "../types";
+import { Icon } from "./Icon";
 
 const REASON: Record<SnapshotReason, string> = {
   manual: "Manual",
@@ -131,7 +133,7 @@ export function SavesSection(props: { game: GameView }) {
                           title="Remove this folder"
                           onClick={() => savePrefs({ custom_paths: i().prefs.custom_paths.filter((p) => p !== l.template) })}
                         >
-                          ✕
+                          <Icon name="close" size={14} />
                         </button>
                       </Show>
                     </li>
@@ -214,7 +216,7 @@ export function SavesSection(props: { game: GameView }) {
                                 Restore
                               </button>
                               <button class="icon-btn-flat" title="Delete this backup" disabled={busy()} onClick={() => remove(s)}>
-                                ✕
+                                <Icon name="trash" size={14} />
                               </button>
                             </li>
                           )}

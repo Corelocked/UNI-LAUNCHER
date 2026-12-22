@@ -4,7 +4,7 @@
 
 # Uni Launcher
 
-**One library for all your PC games.** Steam, Epic Games, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
+**One library for all your PC games.** Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
 
 Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
@@ -22,7 +22,20 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 - **Search, favorites, collections, hidden games**, filters by launcher, and list / covers / tiles layouts.
 - **Launch, install, uninstall, open folder**, custom launch arguments, executable overrides, and non-store games you add yourself.
 - **Steam updates:** see when a game has an update waiting or downloading (with progress), and jump to Steam's Downloads page.
-- **Tray icon** with recent games; minimize to tray when a game starts.
+- **Tray icon** with recent games and quick launch. Set the Windows startup mode, global shortcut and opening page in **Settings → General**. If another app has claimed the shortcut, choose **Retry** after releasing it.
+- **Searchable settings.** Press Ctrl+F inside Settings to find a section. **Library** controls the Home shelf, default filters, sorting and All games layout. **Controller** controls Big Picture button prompts, vibration, repeat speed and whether the window stays open while playing. **Store & alerts** controls pricing region, background refresh, Epic giveaways and desktop notifications.
+- **Preferred copies.** Star a copy under **Play using** in game details to make it the default across Home, Library, Quick launch and the tray. Installed copies take priority.
+- **Updates & Storage.** Open **Storage** for Steam downloads, per-drive free space and folder sizes. Recently detected sorts by the time Uni observed an install or reinstall.
+- **Play Next.** Queue and reorder games from their details, switch Home shelves, mark progress and filter for local co-op. Save filter combinations from the library filter menu.
+- **Import titles.** Choose **Library → Add → Import titles** and paste one title per line for a store. Mark access as owned or subscription. Matching store scans fill in launch details.
+- **Big Picture mode.** Use the gamepad button in the title bar. The whole launcher works with a controller:
+  - **Home:** the D-pad or left stick browses your games, A plays, Y favorites, X switches copies, and Start/Menu opens the game's full details (install, uninstall, saves, artwork, collections, launch options).
+  - **Pages:** LB/RB switch between Home, Library, Activity, Storage and Store. On a page, the D-pad moves between controls, A presses them, B goes back, and LT/RT scroll a screen at a time.
+  - **Text and dropdowns:** text fields open an on-screen keyboard (X deletes, Y adds a space, Start finishes). Dropdowns open a list you pick from.
+  - **Confirmations** appear inside the window. LB/RB switch tabs in Settings.
+  - **Keyboard:** arrow keys, Enter and Escape work too.
+  - **File pickers:** choosing a file (custom artwork from disk, an executable to add) still opens the standard Windows dialog, which needs a mouse or keyboard. For Add game and launch options, you can type the path with the on-screen keyboard instead.
+- **Library migration.** Export and restore a `.unilib` file in **Settings → Library**. It includes collections, preferred copies, progress, smart filters, custom artwork and completed sessions. Restore merges by store ID and rescans local installs. Relink manual executables and accounts on the destination PC. Game saves have their own backups.
 
 ### Artwork
 - Landscape key art, covers and logos fetched automatically and cached as optimized WebP.
@@ -44,6 +57,7 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
 ### Store
 - **Free to keep:** games currently free on Steam (and on the Epic Games Store, opt-in), with countdowns and a desktop notification when a new one appears.
+- **Steam wishlist.** Set a regional price target in the Store catalog. Desktop alerts run on Store refresh while Uni Launcher is running. After changing regions, save targets in the new currency.
 - **Steam specials, new releases, top sellers and coming soon**, with prices for your region (or pick another region/currency).
 - Store pages open in the Steam or Epic launcher when installed (where you're signed in), otherwise in your browser. Uni Launcher never handles payments or store logins.
 
@@ -61,6 +75,12 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 |---|---|---|---|---|
 | Steam | ✅ Local files | ✅ Official Web API (your key) | ✅ | Update status and progress |
 | Epic Games | ✅ Local files | ⚠️ Opt-in, unofficial | ✅ | Off by default |
+| GOG | ✅ Registry (Galaxy & offline installers) | — | ✅ via GOG Galaxy, or directly | DRM-free games start without Galaxy |
+| EA app | ✅ Install manifests | — | ✅ Game executable | EA games hand off to the EA app themselves |
+| Ubisoft Connect | ✅ Registry | — | ✅ via Ubisoft Connect | |
+| Battle.net | ✅ Registry | — | ✅ via Battle.net | Unknown products open the Battle.net app |
+| Amazon Games | ✅ Local database (read-only) | — | ✅ via Amazon Games | |
+| itch.io | ✅ Local database (read-only) | — | ✅ via the itch app | Playtime and covers from itch |
 | Riot Games | ✅ Local files | — | ✅ via Riot Client | Never touches Vanguard or game files |
 | Xbox / Microsoft Store | ✅ Installed packages | — | ✅ | |
 | Minecraft (Java & Bedrock) | ✅ | — | ✅ | |
@@ -81,7 +101,7 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
 > **Windows SmartScreen** may warn about an unrecognized app because the installer isn't code-signed yet. Click **More info → Run anyway**.
 
-**Updates are automatic:** when a new version is released, the launcher shows an **Update** button in the title bar (or use **Settings → Library → Check for updates**). Updates are verified against the project's signing key before they install.
+**Updates are automatic:** when a new version is released, the launcher shows an **Update** button in the title bar (or use **Settings → General → Check for updates**). Updates are verified against the project's signing key before they install.
 
 Requires Windows 10 or 11 (64-bit). The installer sets up Microsoft Edge WebView2 if it's missing (it's built into Windows 11).
 
@@ -115,6 +135,8 @@ cd app && npx tsc --noEmit
 
 Tests that need the network are marked `#[ignore]`; run them with `cargo test -- --ignored`.
 
+To check the production UI, run `npx playwright install chromium` once in `app`, then run `npm run test:ui`. The browser tests use a sample library and simulate desktop commands, so they leave your games and Windows settings untouched.
+
 ## Releasing a new version
 
 Installed copies update from this repository's GitHub releases. Each release carries a `latest.json` and installer files signed with the maintainer's updater key; the app checks the signature against the public key in `app/src-tauri/tauri.conf.json` and refuses anything else.
@@ -142,7 +164,7 @@ app/                  Tauri app
   src-tauri/          App shell: commands, background services, tray, themes
 crates/
   core/               Library model, SQLite database, connector traits, launching
-  connectors/         steam, epic, riot, xbox, minecraft, curseforge, oneclient
+  connectors/         steam, epic, gog, ea, ubisoft, battlenet, amazon, itch, riot, xbox, minecraft, curseforge, oneclient
   artwork/            Artwork fetching, resizing and WebP cache
   store/              Steam/Epic store lists and free-game promotions
   tracker/            Running-game detection and idle time
@@ -162,14 +184,13 @@ Adding a launcher means implementing the `PlatformConnector` trait in `crates/co
 
 ## Roadmap
 
-- Controller navigation and a Big Picture (TV) mode
 - Registry-based save games
 - Update status for launchers that record it locally besides Steam
 - macOS and Linux builds
 
 ## Disclaimer
 
-Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost or Discord. All game names, artwork and trademarks belong to their respective owners.
+Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, GOG, Electronic Arts, Ubisoft, Blizzard Entertainment, Amazon, itch.io, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost or Discord. All game names, artwork and trademarks belong to their respective owners.
 
 ## License
 

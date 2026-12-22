@@ -1,4 +1,4 @@
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask } from "../dialogs";
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { api } from "../api";
 import { PLATFORMS, PLATFORM_ORDER } from "../platforms";
@@ -10,9 +10,9 @@ import { LibraryView } from "./LibraryView";
 import { PlatformBadge } from "./PlatformBadge";
 
 const MODES: { id: LayoutMode; icon: IconName; label: string }[] = [
-  { id: "list", icon: "list", label: "List" },
-  { id: "grid", icon: "grid", label: "Covers" },
   { id: "hero", icon: "tiles", label: "Tiles" },
+  { id: "grid", icon: "grid", label: "Covers" },
+  { id: "list", icon: "list", label: "List" },
 ];
 
 /** Inline text field used for creating and renaming collections. */
@@ -50,7 +50,8 @@ function FilterMenu() {
     window.addEventListener("pointerdown", onDown);
     onCleanup(() => window.removeEventListener("pointerdown", onDown));
   });
-  const active = () => !store.installedOnly() || store.sort() !== "recent";
+  const [naming, setNaming] = createSignal(false);
+  const active = () => store.rule() !== "any" || !store.installedOnly() || store.sort() !== "recent";
   return (
     <div class="popover-wrap" ref={root}>
       <button
@@ -59,7 +60,10 @@ function FilterMenu() {
         title="Sort and filter"
         onClick={() => setOpen(!open())}
       >
-        <Icon name="sliders" />
+        <Icon name="sliders" size={16} />
+        <Show when={active()}>
+          <span class="filter-dot" aria-hidden="true" />
+        </Show>
       </button>
       <Show when={open()}>
         <div class="popover">
@@ -71,12 +75,22 @@ function FilterMenu() {
             />
             Installed only
           </label>
+          <label>Show
+            <select class="select" value={store.rule()} disabled={store.view() === "queue" || store.view() === "hidden"}
+              onChange={e => store.setRule(e.currentTarget.value)}>
+              <option value="any">All games</option><option value="unplayed">Unplayed</option>
+              <option value="playing">Playing</option><option value="paused">On hold</option>
+              <option value="finished">Finished</option><option value="dropped">Dropped</option>
+              <option value="coop">Local co-op</option><option value="duplicates">Multiple copies</option>
+              <option value="owned">Owned</option><option value="subscription">Subscription</option>
+            </select>
+          </label>
           <label>
             <span>Sort by</span>
             <select
               class="select"
               value={store.sort()}
-              disabled={!!store.query().trim()}
+              disabled={!!store.query().trim() || store.view() === "queue"}
               title={store.query().trim() ? "Search results are ordered by relevance" : undefined}
               onChange={(e) => store.setSort(e.currentTarget.value as SortKey)}
             >
@@ -97,6 +111,13 @@ function FilterMenu() {
               <option value="spacious">Spacious</option>
             </select>
           </label>
+          <For each={store.presets()}>{p => <div class="input-row">
+            <button class="btn" onClick={() => { store.applyPreset(p.name); setOpen(false); }}>{p.name}</button>
+            <button class="icon-btn-flat" title="Remove saved filter" onClick={() => store.savePreset(p.name, true)}><Icon name="close" /></button>
+          </div>}</For>
+          <Show when={naming()} fallback={<button class="btn" onClick={() => setNaming(true)}>Save smart filter</button>}>
+            <NameInput initial="" onDone={name => { setNaming(false); if (name) void store.savePreset(name); }} />
+          </Show>
         </div>
       </Show>
     </div>
@@ -111,7 +132,7 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
   onMount(() => {
     // "/" or Ctrl+F focuses search from anywhere that isn't already a text field.
     const onKey = (e: KeyboardEvent) => {
-      if (store.page() !== "library") return;
+      if (store.page() !== "library" || store.quick() || store.tv() || document.querySelector(".modal-backdrop")) return;
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
       if ((e.key === "/" && !typing) || (e.key === "f" && e.ctrlKey)) {
         e.preventDefault();
@@ -126,7 +147,7 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
   const shownPlatforms = createMemo(() => {
     const counts = store.platformCounts();
     const found = new Set(store.scanReport().filter((r) => r.client_found).map((r) => r.platform));
-    return PLATFORM_ORDER.filter((p) => (counts.get(p) ?? 0) > 0 || found.has(p));
+    return PLATFORM_ORDER.filter((p) => p === store.platformFilter() || (counts.get(p) ?? 0) > 0 || found.has(p));
   });
 
   const warnings = createMemo(() =>
@@ -174,7 +195,14 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
       class="tab"
       aria-selected={store.view() === p.id}
       classList={{ active: store.view() === p.id }}
-      onClick={() => store.setView(p.id)}
+      onClick={() => {
+        store.setView(p.id);
+        if (p.id === "queue") {
+          store.setInstalledOnly(false);
+          store.setPlatformFilter(null);
+          store.search("");
+        }
+      }}
     >
       {p.label}
       <Show when={p.count !== undefined}>
@@ -186,56 +214,22 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
   return (
     <section class="library">
       <div class="library-main">
-        <header class="page-head">
-          <div>
+        <header class="lib-header">
+          <div class="lib-heading">
             <h1>Library</h1>
-            <p>
-              {installedCount()} installed · {store.games().length} in total across your launchers
+            <span class="lib-count">
+              {installedCount()} installed · {store.games().length} total
               <Show when={store.scanning()}> · scanning…</Show>
-            </p>
-          </div>
-          <button class="btn btn-primary" onClick={props.onAddGame}>
-            <Icon name="plus" size={16} /> Add game
-          </button>
-        </header>
-
-        <div class="tabs-row">
-          <div class="tabbar" role="tablist">
-            <Tab id="all" label="All" />
-            <Tab id="favorites" label="Favorites" />
-            <For each={store.collections()}>
-              {(c) => (
-                <Show when={renaming() !== c.id} fallback={<NameInput initial={c.name} onDone={(n) => rename(c, n)} />}>
-                  <span class="tab-wrap" onDblClick={() => setRenaming(c.id)} title="Double-click to rename">
-                    <Tab id={`collection:${c.id}`} label={c.name} count={c.count} />
-                    <Show when={store.view() === `collection:${c.id}`}>
-                      <button class="tab-tool" title="Rename" onClick={() => setRenaming(c.id)}>
-                        <Icon name="edit" size={14} />
-                      </button>
-                      <button class="tab-tool" title="Delete collection" onClick={() => remove(c)}>
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </Show>
-                  </span>
-                </Show>
-              )}
-            </For>
-            <Show when={creating()}>
-              <NameInput initial="" onDone={create} />
-            </Show>
-            <button class="tab tab-add" title="New collection" onClick={() => setCreating(true)}>
-              <Icon name="plus" size={15} />
-            </button>
-            <Tab id="hidden" label="Hidden" />
+            </span>
           </div>
 
           <div class="tools">
             <div class="search">
-              <Icon name="search" size={16} />
+              <Icon name="search" size={15} />
               <input
                 ref={searchInput}
                 type="search"
-                placeholder="Search games"
+                placeholder="Search games…"
                 value={store.query()}
                 onInput={(e) => store.search(e.currentTarget.value)}
                 onKeyDown={(e) => {
@@ -246,6 +240,18 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
                 }}
                 spellcheck={false}
               />
+              <Show
+                when={store.query()}
+                fallback={
+                  <kbd class="search-kbd" aria-hidden="true">
+                    /
+                  </kbd>
+                }
+              >
+                <button class="search-clear" title="Clear search" onClick={() => store.search("")}>
+                  <Icon name="close" size={13} />
+                </button>
+              </Show>
             </div>
             <FilterMenu />
             <div class="segmented" role="radiogroup" aria-label="Layout">
@@ -258,43 +264,79 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
                     title={m.label}
                     onClick={() => store.setLayout({ mode: m.id })}
                   >
-                    <Icon name={m.icon} size={16} />
+                    <Icon name={m.icon} size={15} />
                   </button>
                 )}
               </For>
             </div>
+            <button class="btn btn-primary" onClick={props.onAddGame}>
+              <Icon name="plus" size={15} /> Add
+            </button>
+          </div>
+        </header>
+
+        <div class="tabs-row">
+          <div class="tabbar" role="tablist">
+            <Tab id="all" label="All" />
+            <Tab id="favorites" label="Favorites" />
+            <Tab id="queue" label="Play Next" count={store.queue().length} />
+            <For each={store.collections()}>
+              {(c) => (
+                <Show when={renaming() !== c.id} fallback={<NameInput initial={c.name} onDone={(n) => rename(c, n)} />}>
+                  <span class="tab-wrap" onDblClick={() => setRenaming(c.id)} title="Double-click to rename">
+                    <Tab id={`collection:${c.id}`} label={c.name} count={c.count} />
+                    <Show when={store.view() === `collection:${c.id}`}>
+                      <button class="tab-tool" title="Rename" onClick={() => setRenaming(c.id)}>
+                        <Icon name="edit" size={13} />
+                      </button>
+                      <button class="tab-tool" title="Delete collection" onClick={() => remove(c)}>
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </Show>
+                  </span>
+                </Show>
+              )}
+            </For>
+            <Show when={creating()}>
+              <NameInput initial="" onDone={create} />
+            </Show>
+            <button class="tab tab-add" title="New collection" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={14} />
+            </button>
+            <Tab id="hidden" label="Hidden" />
           </div>
         </div>
 
-        <div class="chips-row">
-          <span class="chips-label">Launchers</span>
-          <For each={shownPlatforms()}>
-            {(p) => (
-              <button class="chip" classList={{ active: store.platformFilter() === p }} onClick={() => pick(p)}>
-                <PlatformBadge platform={p} />
-                {PLATFORMS[p].name}
-                <span class="chip-count">{store.platformCounts().get(p) ?? 0}</span>
-              </button>
-            )}
-          </For>
-          <Show when={warnings().length > 0}>
-            <details class="scan-warnings">
-              <summary>
-                <Icon name="warning" size={14} /> {warnings().length} scan notice{warnings().length > 1 ? "s" : ""}
-              </summary>
-              <ul>
-                <For each={warnings()}>{(w) => <li>{w}</li>}</For>
-              </ul>
-            </details>
-          </Show>
-        </div>
+        <Show when={shownPlatforms().length > 1 || store.platformFilter() || warnings().length > 0}>
+          <div class="chips-row">
+            <For each={shownPlatforms()}>
+              {(p) => (
+                <button class="chip" classList={{ active: store.platformFilter() === p }} onClick={() => pick(p)}>
+                  <PlatformBadge platform={p} />
+                  {PLATFORMS[p].name}
+                  <span class="chip-count">{store.platformCounts().get(p) ?? 0}</span>
+                </button>
+              )}
+            </For>
+            <Show when={warnings().length > 0}>
+              <details class="scan-warnings">
+                <summary>
+                  <Icon name="warning" size={13} /> {warnings().length} notice{warnings().length > 1 ? "s" : ""}
+                </summary>
+                <ul>
+                  <For each={warnings()}>{(w) => <li>{w}</li>}</For>
+                </ul>
+              </details>
+            </Show>
+          </div>
+        </Show>
 
         <div class="library-grid">
           <Show
             when={store.visible().length > 0}
             fallback={
               <div class="empty">
-                <Show when={props.loaded} fallback={<p>Loading library…</p>}>
+                <Show when={props.loaded} fallback={<p class="muted">Loading library…</p>}>
                   <Show
                     when={store.query().trim()}
                     fallback={
@@ -305,12 +347,20 @@ export function LibraryPage(props: { loaded: boolean; onPlay: (g: GameView) => v
                             ? "Scanning your launchers…"
                             : store.view().startsWith("collection:")
                               ? "Add games to this collection from their detail panel."
-                              : "Try Rescan, clear filters, link an account, or add a game manually."}
+                              : "Try clearing filters, linking an account, or adding a game."}
                         </p>
                       </>
                     }
                   >
                     <p>No games match “{store.query()}”.</p>
+                  </Show>
+                  <Show when={store.query() || store.platformFilter() || store.installedOnly() || store.rule() !== "any"}>
+                    <button class="btn" onClick={() => {
+                      store.setPlatformFilter(null);
+                      store.setRule("any");
+                      store.setInstalledOnly(false);
+                      store.search("");
+                    }}>Clear filters</button>
                   </Show>
                 </Show>
               </div>

@@ -19,6 +19,107 @@ fn apply(conn: &mut Connection, platform: PlatformId, games: &[DiscoveredGame], 
     tx.commit().unwrap();
 }
 
+#[tokio::test]
+async fn failed_launch_does_not_change_play_history() {
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let missing = LaunchSpec::Exec { program: dir.path().join("missing.exe"), args: vec![], cwd: None };
+    let mut g = DiscoveredGame::new("1", "Missing game", missing);
+    g.last_played = Some(500);
+    apply(&mut conn, PlatformId::Steam, &[g], false);
+    let lib = library(conn, vec![]);
+    let id = lib.list().await.unwrap()[0].sources[0].id;
+    assert!(lib.launch(id).await.is_err());
+    assert_eq!(lib.list().await.unwrap()[0].last_played, Some(500));
+}
+
+#[tokio::test]
+async fn preferred_copy_and_tray_follow_reinstalls() {
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let mut first = game("1", "Hades");
+    first.last_played = Some(500);
+    apply(&mut conn, PlatformId::Steam, &[first], false);
+    apply(&mut conn, PlatformId::Epic, &[game("h", "Hades")], false);
+    let lib = library(conn, vec![]);
+    let g = lib.list().await.unwrap().remove(0);
+    let epic = g.sources[1].id;
+    assert!(lib.edit_game(g.id, GameEdit::Prefer { source: Some(999) }).await.is_err());
+    lib.edit_game(g.id, GameEdit::Prefer { source: Some(epic) }).await.unwrap();
+    assert_eq!(lib.list().await.unwrap()[0].sources[0].id, epic);
+    assert_eq!(lib.recent(6).await.unwrap(), vec![(epic, "Hades".into())]);
+    lib.with_db(|c| {
+        apply(c, PlatformId::Epic, &[], false);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(lib.recent(6).await.unwrap()[0].0, g.sources[0].id);
+    lib.with_db(|c| {
+        apply(c, PlatformId::Epic, &[game("h", "Hades")], false);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(lib.list().await.unwrap()[0].sources[0].id, epic);
+    lib.split_source(epic).await.unwrap();
+    assert!(lib.list().await.unwrap().iter().all(|g| g.preferred_source.is_none()));
+}
+
+#[tokio::test]
+async fn import_and_restore_keep_metadata_and_local_paths() {
+    let lib = library(crate::db::open_in_memory().unwrap(), vec![]);
+    lib.import_titles(PlatformId::Gog, "Hades\nPortal\nHades".into(), true).await.unwrap();
+    let games = lib.list().await.unwrap();
+    assert_eq!(games.len(), 2);
+    let id = games[0].id;
+    let copy = games[0].sources[0].id;
+    lib.with_db(|c| {
+        apply(c, PlatformId::Gog, &[game("77", "Hades")], false);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let first = lib.list().await.unwrap().remove(0);
+    assert_eq!(first.sources.len(), 1);
+    assert_eq!(first.sources[0].id, copy);
+    assert_eq!(first.sources[0].access.as_deref(), Some("subscription"));
+    assert!(first.sources[0].installed_at.is_some());
+    lib.edit_game(id, GameEdit::Prefer { source: Some(copy) }).await.unwrap();
+    lib.edit_game(id, GameEdit::Progress { value: "finished".into() }).await.unwrap();
+    for game in &games {
+        lib.edit_game(game.id, GameEdit::Queue { action: "add".into() }).await.unwrap();
+    }
+    lib.edit_game(id, GameEdit::Queue { action: "down".into() }).await.unwrap();
+    lib.session_open(copy, 1000).await.unwrap();
+    lib.session_close(copy, 1000, 1300, 300, 0).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.unilib");
+    let art = dir.path().join("cover.webp");
+    std::fs::write(&art, b"RIFF0000WEBP").unwrap();
+    lib.custom_art_set(id, ArtKind::Cover, art, (80, 90)).await.unwrap();
+    let collection = lib.create_collection("Friends".into()).await.unwrap();
+    lib.set_in_collection(collection, id, true).await.unwrap();
+    assert_eq!(lib.backup_library(path.clone()).await.unwrap(), 2);
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let mut local = game("77", "Hades");
+    local.install_dir = Some("D:/Games/Hades".into());
+    apply(&mut conn, PlatformId::Gog, &[game("1", "Other"), local], false);
+    let dest = library(conn, vec![]);
+    for _ in 0..2 {
+        dest.restore_library(path.clone(), dir.path().to_owned()).await.unwrap();
+        let restored = dest.list().await.unwrap();
+        assert_eq!(restored.len(), 3);
+        let g = restored.iter().find(|g| g.title == "Hades").unwrap();
+        assert_eq!(g.preferred_source, Some(g.sources[0].id));
+        assert_eq!(g.sources[0].install_dir.as_deref(), Some("D:/Games/Hades"));
+        assert_eq!(g.sources[0].sessions, 1);
+        assert_eq!(g.collections.len(), 1);
+        assert_eq!(g.queue_position, Some(1));
+        assert!(g.finished_at.is_some());
+        assert!(std::path::Path::new(&g.cover.as_ref().unwrap().path).exists());
+    }
+}
+
 #[test]
 fn groups_same_title_across_platforms() {
     let mut conn = crate::db::open_in_memory().unwrap();

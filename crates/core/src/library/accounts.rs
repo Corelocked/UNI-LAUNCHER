@@ -122,7 +122,7 @@ impl Library {
         .await
     }
 
-    async fn sync_account(&self, id: i64) -> Result<AccountSyncReport> {
+    pub async fn sync_account(&self, id: i64) -> Result<AccountSyncReport> {
         let (platform, account_id, secret_ref) = self
             .with_db(move |conn| {
                 conn.query_row("SELECT platform, account_id, secret_ref FROM accounts WHERE id = ?1", [id], |r| {

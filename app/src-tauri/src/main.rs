@@ -3,6 +3,7 @@
 
 mod activity;
 mod commands;
+mod desktop;
 mod export;
 mod icons;
 mod saves;
@@ -14,7 +15,7 @@ mod tray;
 
 use services::ArtworkService;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{Emitter, Manager, RunEvent};
 use ugl_core::PlatformConnector;
 use ugl_core::account::AccountConnector;
@@ -24,6 +25,7 @@ use ugl_core::secrets::KeyringStore;
 
 pub struct AppState {
     pub library: Arc<Library>,
+    pub http: reqwest::Client,
     pub themes: theme::ThemeStore,
     pub artwork: ArtworkService,
     pub activity: Arc<activity::ActivityService>,
@@ -39,6 +41,7 @@ pub struct AppState {
     /// Set when we destroy the window on purpose (e.g. game launch), so the
     /// resulting "all windows closed" does not quit the app.
     pub keep_alive: AtomicBool,
+    pub show_generation: AtomicU64,
     pub quitting: AtomicBool,
     _theme_watcher: Option<notify::RecommendedWatcher>,
 }
@@ -58,6 +61,12 @@ fn connectors() -> Vec<Arc<dyn PlatformConnector>> {
         Arc::new(ugl_minecraft::MinecraftConnector::default()),
         Arc::new(ugl_curseforge::CurseForgeConnector::default()),
         Arc::new(ugl_oneclient::OneClientConnector::default()),
+        Arc::new(ugl_gog::GogConnector::default()),
+        Arc::new(ugl_ea::EaConnector::default()),
+        Arc::new(ugl_ubisoft::UbisoftConnector::default()),
+        Arc::new(ugl_battlenet::BattlenetConnector::default()),
+        Arc::new(ugl_itch::ItchConnector::default()),
+        Arc::new(ugl_amazon::AmazonConnector::default()),
     ]
 }
 
@@ -119,7 +128,12 @@ fn main() {
         )
         .init();
 
+    let mut context = tauri::generate_context!();
+    if std::env::args_os().any(|arg| arg == "--tray") {
+        context.config_mut().app.windows[0].create = false;
+    }
     let app = tauri::Builder::default()
+        .manage(desktop::Desktop::default())
         // Must be first: a second launch just focuses the running instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
@@ -171,6 +185,8 @@ fn main() {
             let store = store::StoreService::new(Arc::clone(&library), &paths.cache_dir);
             std::fs::create_dir_all(store.image_dir())?;
             app.asset_protocol_scope().allow_directory(store.image_dir(), false)?;
+            std::fs::create_dir_all(store.discover_dir())?;
+            app.asset_protocol_scope().allow_directory(store.discover_dir(), false)?;
             app.manage(AppState {
                 activity: Arc::clone(&activity),
                 saves,
@@ -180,15 +196,23 @@ fn main() {
                 art_dir: art_dir.clone(),
                 custom_art_dir,
                 library: Arc::clone(&library),
+                http,
                 themes,
                 artwork: ArtworkService::new(Arc::clone(&library), paths.cache_dir.clone()),
                 close_to_tray: AtomicBool::new(close_to_tray),
                 minimize_on_launch: AtomicBool::new(minimize_on_launch),
                 keep_alive: AtomicBool::new(false),
+                show_generation: AtomicU64::new(0),
                 quitting: AtomicBool::new(false),
                 _theme_watcher: watcher,
             });
             tray::create(app.handle())?;
+            let shortcut = tauri::async_runtime::block_on(library.setting("desktop:shortcut", String::new()));
+            if !shortcut.is_empty()
+                && let Err(e) = tauri::async_runtime::block_on(desktop::shortcut_set(app.handle().clone(), shortcut))
+            {
+                tracing::warn!("shortcut unavailable: {e}");
+            }
             store.start(app.handle());
             library_sync.start(app.handle());
 
@@ -197,20 +221,38 @@ fn main() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 activity.load_settings().await;
-                if let Err(e) = commands::refresh_all(&handle).await {
+                let result = if library.setting(setting_keys::LIBRARY_AUTO_SYNC, true).await {
+                    library_sync.refresh_all(&handle).await.map(|_| ())
+                } else {
+                    library_sync.scan_local(&handle).await
+                };
+                if let Err(e) = result {
                     tracing::error!("startup refresh failed: {e}");
                 }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop::take_quick,
+            desktop::startup_mode,
+            desktop::shortcut_set,
+            desktop::storage_report,
+            commands::library_backup,
+            commands::library_restore,
+            commands::game_edit,
+            commands::import_titles,
+            commands::retry_account,
             commands::platforms,
             commands::library_list,
             commands::library_scan,
             commands::library_search,
             commands::game_set_favorite,
             commands::game_art_set,
+            commands::game_art_set_url,
+            commands::game_art_search,
+            commands::game_art_refresh,
             commands::game_art_reset,
+            commands::artwork_refresh_all,
             commands::game_set_hidden,
             commands::game_add_manual,
             commands::game_remove_manual,
@@ -273,8 +315,10 @@ fn main() {
             commands::platform_icons,
             commands::store_feed,
             commands::store_open,
+            commands::store_discover,
+            commands::store_recommendations,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the launcher");
 
     app.run(|app, event| match event {

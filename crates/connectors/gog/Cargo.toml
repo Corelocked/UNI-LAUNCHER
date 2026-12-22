@@ -1,0 +1,13 @@
+[package]
+name = "ugl-gog"
+description = "GOG connector: Galaxy and offline-installer games from the registry, launch via GOG Galaxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

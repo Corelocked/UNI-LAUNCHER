@@ -55,6 +55,48 @@ pub async fn library_search(state: State<'_, AppState>, query: String) -> CmdRes
 }
 
 #[tauri::command]
+pub async fn game_edit(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    edit: ugl_core::library::GameEdit,
+) -> CmdResult<()> {
+    state.library.edit_game(id, edit).await?;
+    tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn library_backup(state: State<'_, AppState>, path: PathBuf) -> CmdResult<usize> {
+    if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("unilib")) {
+        return Err(Error::parse("backup", "choose a .unilib file"));
+    }
+    state.library.backup_library(path).await
+}
+
+#[tauri::command]
+pub async fn library_restore(app: AppHandle, state: State<'_, AppState>, path: PathBuf) -> CmdResult<usize> {
+    let n = state.library.restore_library(path, state.custom_art_dir.clone()).await?;
+    state.sync.scan_local(&app).await?;
+    Ok(n)
+}
+
+#[tauri::command]
+pub async fn import_titles(
+    state: State<'_, AppState>,
+    platform: PlatformId,
+    titles: String,
+    subscription: bool,
+) -> CmdResult<usize> {
+    state.library.import_titles(platform, titles, subscription).await
+}
+
+#[tauri::command]
+pub async fn retry_account(app: AppHandle, state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    state.sync.retry_account(&app, id).await
+}
+
+#[tauri::command]
 pub async fn game_set_favorite(state: State<'_, AppState>, game_id: i64, value: bool) -> CmdResult<()> {
     state.library.set_favorite(game_id, value).await
 }
@@ -116,6 +158,82 @@ pub async fn game_art_set(
     }
 }
 
+/// Download a remote https image URL (e.g. from the artwork browser or pasted URL)
+/// and store it as custom artwork for this game slot.
+#[tauri::command]
+pub async fn game_art_set_url(
+    state: State<'_, AppState>,
+    game_id: i64,
+    kind: String,
+    url: String,
+) -> CmdResult<(u32, u32)> {
+    let kind = art_kind(&kind)?;
+    if !state.library.game_exists(game_id).await? {
+        return Err(Error::NotFound(format!("game {game_id}")));
+    }
+    let bytes = ugl_artwork::download_image(&state.http, url.trim()).await.map_err(|e| Error::parse("image", e))?;
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let out = state.custom_art_dir.join(format!("g{game_id}-{}-{millis}.webp", kind.as_str()));
+    let target = out.clone();
+    let size = tokio::task::spawn_blocking(move || {
+        ugl_artwork::encode_custom(&bytes, kind, &target).map_err(|e| Error::parse("image", e))
+    })
+    .await
+    .map_err(|e| Error::Task(e.to_string()))??;
+    match state.library.custom_art_set(game_id, kind, out.clone(), size).await {
+        Ok(old) => {
+            if let Some(old) = old {
+                remove_art_file(&old);
+            }
+            Ok(size)
+        }
+        Err(e) => {
+            remove_art_file(&out);
+            Err(e)
+        }
+    }
+}
+
+/// Search official Steam assets + SteamGridDB (when a key is set) for artwork candidates.
+#[tauri::command]
+pub async fn game_art_search(
+    state: State<'_, AppState>,
+    game_id: i64,
+    kind: String,
+    query: Option<String>,
+) -> CmdResult<Vec<ugl_artwork::ArtCandidate>> {
+    let kind = art_kind(&kind)?;
+    let (title, steam_appid) = state.library.game_art_lookup(game_id).await?;
+    let custom_q = query.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let search_title = custom_q.unwrap_or(&title).to_string();
+    // If the user typed a different search term, don't pin the lookup to the old Steam appid.
+    let appid = if custom_q.is_some() { None } else { steam_appid };
+    let secrets = state.library.secrets();
+    let sgdb_key = tokio::task::spawn_blocking(move || secrets.get(STEAMGRIDDB_API_KEY))
+        .await
+        .map_err(|e| Error::Task(e.to_string()))?
+        .unwrap_or(None);
+    ugl_artwork::search_artwork(&state.http, sgdb_key.as_deref(), &search_title, appid, kind)
+        .await
+        .map_err(|e| Error::parse("artwork search", e))
+}
+
+/// Re-fetch automatic artwork for a single game (upgrades quality / tries new sources).
+#[tauri::command]
+pub async fn game_art_refresh(app: AppHandle, state: State<'_, AppState>, game_id: i64) -> CmdResult<usize> {
+    let n = state.library.art_refresh_game(game_id).await?;
+    state.artwork.kick(&app);
+    Ok(n)
+}
+
+/// Re-fetch and upgrade all automatic artwork across the entire library.
+#[tauri::command]
+pub async fn artwork_refresh_all(app: AppHandle, state: State<'_, AppState>) -> CmdResult<usize> {
+    let n = state.library.art_refresh_all().await?;
+    state.artwork.kick(&app);
+    Ok(n)
+}
+
 /// Go back to the fetched artwork for this slot.
 #[tauri::command]
 pub async fn game_art_reset(state: State<'_, AppState>, game_id: i64, kind: String) -> CmdResult<()> {
@@ -129,8 +247,10 @@ pub async fn game_art_reset(state: State<'_, AppState>, game_id: i64, kind: Stri
 }
 
 #[tauri::command]
-pub async fn game_set_hidden(state: State<'_, AppState>, game_id: i64, value: bool) -> CmdResult<()> {
-    state.library.set_hidden(game_id, value).await
+pub async fn game_set_hidden(app: AppHandle, state: State<'_, AppState>, game_id: i64, value: bool) -> CmdResult<()> {
+    state.library.set_hidden(game_id, value).await?;
+    tray::refresh(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -148,42 +268,50 @@ pub async fn game_add_manual(
 }
 
 #[tauri::command]
-pub async fn game_remove_manual(state: State<'_, AppState>, game_id: i64) -> CmdResult<()> {
+pub async fn game_remove_manual(app: AppHandle, state: State<'_, AppState>, game_id: i64) -> CmdResult<()> {
     state.library.remove_manual(game_id).await?;
+    tray::refresh(&app);
     state.activity.retarget().await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn game_merge(state: State<'_, AppState>, into: i64, from: i64) -> CmdResult<()> {
-    state.library.merge_games(into, from).await
+pub async fn game_merge(app: AppHandle, state: State<'_, AppState>, into: i64, from: i64) -> CmdResult<()> {
+    state.library.merge_games(into, from).await?;
+    tray::refresh(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn source_split(state: State<'_, AppState>, source_id: i64) -> CmdResult<i64> {
-    state.library.split_source(source_id).await
+pub async fn source_split(app: AppHandle, state: State<'_, AppState>, source_id: i64) -> CmdResult<i64> {
+    let id = state.library.split_source(source_id).await?;
+    tray::refresh(&app);
+    Ok(id)
 }
 
 /// Launch (or install) and, if enabled, drop the window to the tray so the
 /// launcher costs nothing while the game runs.
 ///
 /// Saves are synced first. If both this PC and a backup changed since the
-/// last sync, nothing is launched and the conflict is returned (and emitted,
-/// for launches from the tray) so the user can choose; the UI then calls
-/// again with their `choice`.
+/// last sync, the UI chooses a resolution before anything is launched.
 pub async fn launch_and_maybe_hide(
     app: &AppHandle,
     source_id: i64,
     choice: Option<SaveChoice>,
+    origin: LaunchOrigin,
 ) -> CmdResult<Option<SaveConflict>> {
     let state = app.state::<AppState>();
+    let generation = state.show_generation.load(Ordering::Acquire);
     match choice {
         Some(choice) => state.saves.resolve_conflict(app, source_id, choice).await?,
         None => match state.saves.before_launch(app, source_id).await {
             Ok(Some(conflict)) => {
-                state.saves.set_pending(Some(conflict.clone()));
-                let _ = app.emit(EVENT_SAVES_CONFLICT, &conflict);
-                tray::show_main(app);
+                // Only tray launches lack an IPC caller to receive this conflict.
+                if matches!(origin, LaunchOrigin::Tray) {
+                    state.saves.set_pending(Some(conflict.clone()));
+                    let _ = app.emit(EVENT_SAVES_CONFLICT, &conflict);
+                    tray::show_main(app);
+                }
                 return Ok(Some(conflict));
             }
             Ok(None) => {}
@@ -195,15 +323,31 @@ pub async fn launch_and_maybe_hide(
     state.library.launch(source_id).await?;
     state.activity.expect_launch();
     tray::refresh(app);
-    if state.minimize_on_launch.load(Ordering::Acquire) {
+    // Controller mode keeps its selection and listens for the tracked session to end.
+    if !matches!(origin, LaunchOrigin::Controller)
+        && state.minimize_on_launch.load(Ordering::Acquire)
+        && !app.get_webview_window("main").is_some_and(|w| w.is_fullscreen().unwrap_or(false))
+    {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             // Let the IPC reply reach the webview before it is destroyed.
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            tray::hide_to_tray(&app);
+            let state = app.state::<AppState>();
+            if generation == state.show_generation.load(Ordering::Acquire)
+                && state.minimize_on_launch.load(Ordering::Acquire)
+                && app.get_webview_window("main").is_some_and(|w| !w.is_fullscreen().unwrap_or(false))
+            {
+                tray::hide_to_tray(&app);
+            }
         });
     }
     Ok(None)
+}
+
+pub enum LaunchOrigin {
+    Desktop,
+    Controller,
+    Tray,
 }
 
 #[tauri::command]
@@ -211,8 +355,10 @@ pub async fn source_launch(
     app: AppHandle,
     source_id: i64,
     choice: Option<SaveChoice>,
+    keep_window: Option<bool>,
 ) -> CmdResult<Option<SaveConflict>> {
-    launch_and_maybe_hide(&app, source_id, choice).await
+    let origin = if keep_window.unwrap_or(false) { LaunchOrigin::Controller } else { LaunchOrigin::Desktop };
+    launch_and_maybe_hide(&app, source_id, choice, origin).await
 }
 
 #[tauri::command]
@@ -227,12 +373,14 @@ pub async fn source_open_folder(state: State<'_, AppState>, source_id: i64) -> C
 
 #[tauri::command]
 pub async fn source_set_overrides(
+    app: AppHandle,
     state: State<'_, AppState>,
     source_id: i64,
     extra_args: Vec<String>,
     exe_override: Option<String>,
 ) -> CmdResult<()> {
     state.library.set_overrides(source_id, extra_args, exe_override).await?;
+    tray::refresh(&app);
     // An executable override is also how the tracker recognizes the game.
     state.activity.retarget().await;
     Ok(())
@@ -328,8 +476,17 @@ pub fn open_external(url: String) -> CmdResult<()> {
 // ---------- settings & secrets ----------
 
 #[tauri::command]
-pub async fn settings_all(state: State<'_, AppState>) -> CmdResult<serde_json::Map<String, serde_json::Value>> {
-    state.library.all_settings().await
+pub async fn settings_all(
+    state: State<'_, AppState>,
+    desktop: State<'_, crate::desktop::Desktop>,
+) -> CmdResult<serde_json::Map<String, serde_json::Value>> {
+    let mut settings = state.library.all_settings().await?;
+    if settings.get("desktop:shortcut").and_then(|v| v.as_str()).is_some_and(|key| !key.is_empty())
+        && !desktop.shortcut_active().await
+    {
+        settings.insert("desktop:shortcut_unavailable".into(), true.into());
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -347,6 +504,7 @@ pub async fn setting_set(
         || key.starts_with("unofficial_enabled:")
         || key == setting_keys::STORE_EPIC_FREE
         || key == setting_keys::STORE_NOTIFY
+        || key == setting_keys::STORE_NOTIFY_WISHLIST
         || key == setting_keys::STORE_AUTO_REFRESH
         || key == setting_keys::STORE_COUNTRY
         || key == setting_keys::LIBRARY_AUTO_SYNC
@@ -694,6 +852,23 @@ pub async fn platform_icons(state: State<'_, AppState>) -> CmdResult<Vec<crate::
 pub async fn store_feed(app: AppHandle, state: State<'_, AppState>, force: bool) -> CmdResult<ugl_store::StoreFeed> {
     let store = std::sync::Arc::clone(&state.store);
     Ok(store.feed(&app, force).await)
+}
+
+/// Search or browse the Steam store (by name, genre tags, price, sort order).
+#[tauri::command]
+pub async fn store_discover(
+    state: State<'_, AppState>,
+    query: ugl_store::DiscoverQuery,
+) -> CmdResult<ugl_store::DiscoverPage> {
+    let store = std::sync::Arc::clone(&state.store);
+    store.discover(&query).await.map_err(|detail| Error::Remote { service: "Steam store", detail })
+}
+
+/// Games like the ones the user plays most. Cached; `force` recomputes.
+#[tauri::command]
+pub async fn store_recommendations(state: State<'_, AppState>, force: bool) -> CmdResult<ugl_store::Recommendations> {
+    let store = std::sync::Arc::clone(&state.store);
+    store.recommendations(force).await.map_err(|detail| Error::Remote { service: "Steam store", detail })
 }
 
 /// Open a store page: in the store's launcher when it is installed (the user

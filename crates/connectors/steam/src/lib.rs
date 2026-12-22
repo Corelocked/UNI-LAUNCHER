@@ -177,24 +177,25 @@ fn read_manifest(
     Ok(Some(game))
 }
 
-/// Artwork origins for an app: Steam's own local library cache first (offline,
-/// free), then the store's current asset paths. Identical for local scans and
-/// account syncs so the two never fight over a source's artwork.
+/// Artwork origins for an app: Steam's local 2× cache first (offline, HD), then
+/// the store's current 2× CDN assets, then local 1× cache as an offline fallback.
+/// Identical for local scans and account syncs so the two never fight over a source's artwork.
 pub(crate) fn art_hints(root: Option<&Path>, appid: u32) -> ArtHints {
     let mut hints = ArtHints::default();
-    if let Some(cache) = root.map(|r| r.join("appcache").join("librarycache").join(appid.to_string())) {
-        for (file, slot) in [
-            ("library_600x900.jpg", &mut hints.cover),
-            ("library_hero.jpg", &mut hints.hero),
-            ("logo.png", &mut hints.logo),
-        ] {
-            if let Some(path) = find_cached(&cache, file) {
-                slot.push(ArtRef::File { path });
-            }
+    let cache = root.map(|r| r.join("appcache").join("librarycache").join(appid.to_string()));
+    let slots = [
+        ("library_600x900_2x.jpg", "library_600x900.jpg", &mut hints.cover),
+        ("library_hero_2x.jpg", "library_hero.jpg", &mut hints.hero),
+        ("logo_2x.png", "logo.png", &mut hints.logo),
+    ];
+    for (hi, lo, slot) in slots {
+        if let Some(path) = cache.as_deref().and_then(|c| find_cached(c, hi)) {
+            slot.push(ArtRef::File { path });
         }
-    }
-    for slot in [&mut hints.cover, &mut hints.hero, &mut hints.logo] {
         slot.push(ArtRef::SteamStore { appid });
+        if let Some(path) = cache.as_deref().and_then(|c| find_cached(c, lo)) {
+            slot.push(ArtRef::File { path });
+        }
     }
     hints
 }

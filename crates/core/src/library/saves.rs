@@ -91,8 +91,9 @@ impl Library {
                 return Ok(None);
             };
             let mut stmt = conn.prepare(
-                "SELECT id, platform, platform_game_id, title, installed, install_dir
-                 FROM game_sources WHERE game_id = ?1 ORDER BY installed DESC, id",
+                "SELECT id, platform, platform_game_id, title, installed OR exe_override IS NOT NULL, install_dir
+                 FROM game_sources WHERE game_id = ?1 ORDER BY installed DESC,
+                 (id IS (SELECT preferred_source FROM games WHERE id = ?1)) DESC, id",
             )?;
             let mut sources = Vec::new();
             let mut rows = stmt.query([game_id])?;

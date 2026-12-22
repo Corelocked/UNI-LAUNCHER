@@ -1,71 +1,357 @@
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { ask } from "../dialogs";
 import { For, Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { api, events } from "../api";
 import { relativeTime } from "../format";
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
-import { AUTO_CHECK_KEY, updates } from "../updates";
 import { applyTheme } from "../theme";
-import type { AccountView, PlatformId, Theme, WindowEffect } from "../types";
+import type { AccountView, Density, LayoutMode, PlatformId, SettingsTab, SortKey, Theme, WindowEffect } from "../types";
+import { AUTO_CHECK_KEY, updates } from "../updates";
+import { Icon, type IconName } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
+import { RegionSelect, StoreToggles } from "./StorePreferences";
 import { SavesTab } from "./SavesSettings";
 
-type Tab = "accounts" | "appearance" | "activity" | "saves" | "library";
+function DesktopSettings() {
+  let shortcut!: HTMLSelectElement;
+  const [mode, setMode] = createSignal("off");
+  const [busy, setBusy] = createSignal(false);
+  const report = (e: unknown) => store.toast(String(e), "error");
+  const [readingMode, setReadingMode] = createSignal(true);
+  onMount(() => void api.startup().then((v) => setMode(v || "off")).catch(report).finally(() => setReadingMode(false)));
+  async function configure(input: HTMLSelectElement, startup: boolean) {
+    setBusy(true);
+    try {
+      if (startup) setMode(await api.startup(input.value));
+      else {
+        await api.shortcut(input.value);
+        await store.reloadSettings();
+      }
+    } catch (e) {
+      input.value = startup ? mode() : String(store.settings()["desktop:shortcut"] ?? "");
+      report(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section class="settings-card">
+      <h4>Startup &amp; quick launch</h4>
+      <label class="setting-row">
+        <span>Open launcher to</span>
+        <select class="select" value={String(store.settings()["ui:start"] ?? "home")} onChange={(e) => savePreference("ui:start", e.currentTarget.value)}>
+          <option value="home">Home</option>
+          <option value="library">Library</option>
+          <option value="activity">Activity</option>
+          <option value="storage">Storage</option>
+          <option value="store">Store</option>
+          <option value="tv">Big Picture</option>
+        </select>
+      </label>
+      <label class="setting-row">
+        <span>Start with Windows</span>
+        <select class="select" value={mode()} disabled={busy() || readingMode()} onChange={(e) => configure(e.currentTarget, true)}>
+          <option value="off">Off</option>
+          <option value="window">Open window</option>
+          <option value="tray">Start in tray</option>
+        </select>
+      </label>
+      <label class="setting-row">
+        <span>Global shortcut</span>
+        <select ref={shortcut} class="select" value={String(store.settings()["desktop:shortcut"] ?? "")} disabled={busy()} onChange={(e) => configure(e.currentTarget, false)}>
+          <option value="">Off</option>
+          <option>Ctrl+Alt+G</option>
+          <option>Ctrl+Alt+U</option>
+          <option>Ctrl+Alt+Space</option>
+        </select>
+      </label>
+      <Show when={store.settings()["desktop:shortcut_unavailable"] === true}>
+        <div class="action-row">
+          <p class="hint" role="status">Windows couldn’t register this shortcut. Choose another or try again.</p>
+          <button class="btn" disabled={busy()} onClick={() => configure(shortcut, false)}>Retry</button>
+        </div>
+      </Show>
+    </section>
+  );
+}
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "accounts", label: "Accounts" },
-  { id: "appearance", label: "Appearance" },
-  { id: "activity", label: "Activity" },
-  { id: "saves", label: "Cloud saves" },
-  { id: "library", label: "Library" },
+function BackupSettings() {
+  const [busy, setBusy] = createSignal(false);
+  const report = (e: unknown) => store.toast(String(e), "error");
+  async function transfer(restore: boolean) {
+    setBusy(true);
+    const filters = [{ name: "Uni library", extensions: ["unilib"] }];
+    try {
+      const path = restore ? await open({ filters }) : await save({ filters, defaultPath: "Library.unilib" });
+      if (!path) return;
+      if (restore) {
+        if (!await ask("Merge this backup into your library? Matching games will use the saved preferences and artwork.", { title: "Restore library" })) return;
+        const n = await api.restoreLibrary(path);
+        await store.refresh();
+        await store.reloadSettings();
+        store.toast("Restored " + n + " games");
+      } else {
+        store.toast("Backed up " + await api.backupLibrary(path) + " games");
+      }
+    } catch (e) {
+      report(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section class="settings-card">
+      <h4>Library backup</h4>
+      <p class="hint">Transfer your collections, play history, preferred copies and custom art. After restoring, relink manual executables and store accounts on this PC.</p>
+      <div class="action-row">
+        <button class="btn" disabled={busy()} onClick={() => transfer(false)}>Export library</button>
+        <button class="btn" disabled={busy()} onClick={() => transfer(true)}>Restore library</button>
+      </div>
+    </section>
+  );
+}
+
+const flag = (key: string) => store.settings()[key] !== false;
+async function savePreference(key: string, value: unknown) {
+  try {
+    await store.setSetting(key, value);
+    if (key === "ui:installed") store.setInstalledOnly(value === true);
+    if (key === "ui:sort") store.setSort(value as SortKey);
+  } catch (e) {
+    store.toast(String(e), "error");
+  }
+}
+
+function GeneralTab() {
+  return (
+    <div class="settings-stack">
+      <DesktopSettings />
+      <section class="settings-card">
+        <h4>Window behavior</h4>
+        <label class="toggle">
+          <input type="checkbox" checked={flag("close_to_tray")} onChange={(e) => savePreference("close_to_tray", e.currentTarget.checked)} />
+          Keep launcher running in tray when closed
+        </label>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={flag("minimize_on_launch")}
+            onChange={(e) => savePreference("minimize_on_launch", e.currentTarget.checked)}
+          />
+          Close window to tray when a game starts
+        </label>
+        <p class="hint">Closing to the tray frees window memory while tracking stays active. Big Picture has its own setting.</p>
+      </section>
+
+      <section class="settings-card">
+        <h4>About & updates</h4>
+        <p class="hint">
+          Uni Launcher {updates.version()}
+          <Show when={updates.available()}>{(u) => <> · <strong>{u().version} is available</strong></>}</Show>
+        </p>
+        <label class="toggle">
+          <input type="checkbox" checked={flag(AUTO_CHECK_KEY)} onChange={(e) => savePreference(AUTO_CHECK_KEY, e.currentTarget.checked)} />
+          Check for new versions automatically
+        </label>
+        <div class="action-row">
+          <Show
+            when={updates.available()}
+            fallback={
+              <button class="btn" disabled={updates.checking()} onClick={() => updates.checkNow(true)}>
+                {updates.checking() ? "Checking…" : "Check for updates"}
+              </button>
+            }
+          >
+            <button class="btn btn-primary" onClick={() => updates.setDialogOpen(true)}>
+              Update now
+            </button>
+          </Show>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ControllerTab() {
+  return (
+    <div class="settings-stack">
+      <section class="settings-card">
+        <h4>Big Picture</h4>
+        <label class="setting-row">
+          <span>Button prompts</span>
+          <select class="select" value={store.bpOverride() ?? ""}
+            onChange={(e) => savePreference("ui:prompts", e.currentTarget.value || null)}>
+            <option value="">Auto-detect</option>
+            <option value="xbox">Xbox</option>
+            <option value="playstation">PlayStation</option>
+            <option value="nintendo">Nintendo</option>
+            <option value="steam">Steam Deck</option>
+          </select>
+        </label>
+        <p class="hint">Choose which button symbols to show. Button assignments stay the same.</p>
+        <label class="setting-row">
+          <span>Repeat speed when held</span>
+          <select class="select" value={String(store.settings()["ui:repeat"] ?? "normal")}
+            onChange={(e) => savePreference("ui:repeat", e.currentTarget.value)}>
+            <option value="slow">Slow</option>
+            <option value="normal">Normal</option>
+            <option value="fast">Fast</option>
+          </select>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" checked={flag("ui:haptics")} onChange={(e) => savePreference("ui:haptics", e.currentTarget.checked)} />
+          Vibrate on launch and exit on supported controllers
+        </label>
+      </section>
+      <section class="settings-card">
+        <h4>While playing</h4>
+        <label class="toggle">
+          <input type="checkbox" checked={flag("ui:keep_tv")} onChange={(e) => savePreference("ui:keep_tv", e.currentTarget.checked)} />
+          Keep Big Picture open when launching a game
+        </label>
+        <p class="hint">Keep your selection ready when you return. Turn this off to use the window behavior in General.</p>
+      </section>
+    </div>
+  );
+}
+
+function StoreTab() {
+  return (
+    <div class="settings-stack">
+      <section class="settings-card">
+        <h4>Prices</h4>
+        <label class="setting-row"><span>Store region</span><RegionSelect /></label>
+        <p class="hint">Auto uses your system region. Wishlist targets are tied to the region you chose when saving them. Your store account determines checkout prices.</p>
+      </section>
+      <section class="settings-card">
+        <h4>Refresh &amp; notifications</h4>
+        <StoreToggles />
+        <p class="hint">Alerts are checked when the Store refreshes. Enable background refresh to check periodically while the launcher is in the tray.</p>
+        <p class="hint">Epic giveaways use a public feed and require no sign-in.</p>
+      </section>
+    </div>
+  );
+}
+
+const TABS: { id: SettingsTab; label: string; icon: IconName; keywords: string }[] = [
+  { id: "general", label: "General", icon: "settings", keywords: "startup windows open page tray quick launch shortcut close minimize updates version about" },
+  { id: "library", label: "Library", icon: "library", keywords: "games filters installed sort layout density sync art covers steamgriddb backup export restore home shelf play next" },
+  { id: "accounts", label: "Accounts", icon: "user", keywords: "steam epic link sign in sync" },
+  { id: "appearance", label: "Appearance", icon: "palette", keywords: "theme color background font window effects import" },
+  { id: "controller", label: "Controller", icon: "controller", keywords: "big picture button prompts gamepad xbox playstation steam deck nintendo vibration haptics repeat" },
+  { id: "store", label: "Store & alerts", icon: "gift", keywords: "region country currency prices notifications free games wishlist epic refresh" },
+  { id: "activity", label: "Activity", icon: "activity", keywords: "tracker tracking time playtime idle discord privacy rich presence stealth" },
+  { id: "saves", label: "Cloud saves", icon: "cloud", keywords: "backup snapshots sync folders retention" },
 ];
 
-export function SettingsDialog(props: { initialTab: Tab }) {
-  const [tab, setTab] = createSignal<Tab>(props.initialTab);
+export function SettingsDialog(props: { initialTab: SettingsTab }) {
+  const [tab, setTab] = createSignal<SettingsTab>(props.initialTab);
+  let dialog!: HTMLDivElement;
+  const [query, setQuery] = createSignal("");
+  const matches = () => TABS.filter((item) => query().trim().toLowerCase().split(/\s+/)
+    .every((word) => (item.label.toLowerCase() + " " + item.keywords).includes(word)));
+  let body!: HTMLDivElement;
+  let search!: HTMLInputElement;
+  function selectTab(id: SettingsTab) {
+    setTab(id);
+    setQuery("");
+    body.scrollTop = 0;
+  }
   const close = () => store.setSettingsOpen(null);
+  const activeTab = () => TABS.find((t) => t.id === tab()) ?? TABS[0];
 
   onMount(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const previous = document.activeElement;
+    if (!store.tv()) search.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (!Array.from(document.querySelectorAll(".modal-backdrop")).at(-1)?.contains(body)) return;
+      if (e.key === "Tab") {
+        const controls = [...dialog.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], summary")]
+          .filter(el => el.getClientRects().length > 0 && el.tabIndex >= 0);
+        const first = controls[0], last = controls.at(-1);
+        if (first && last && (!dialog.contains(document.activeElement) ||
+            document.activeElement === (e.shiftKey ? first : last))) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      if (e.key === "Escape") {
+        if (query()) setQuery("");
+        else close();
+      }
+      if (e.ctrlKey && e.key === "f") {
+        e.preventDefault();
+        search.focus();
+        search.select();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    onCleanup(() => window.removeEventListener("keydown", onKey));
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKey);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    });
   });
 
   return (
     <div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div class="modal settings" role="dialog" aria-label="Settings">
-        <div class="settings-head">
-          <h3>Settings</h3>
-          <div class="tabs" role="tablist">
-            <For each={TABS}>
+      <div class="modal settings" ref={dialog} role="dialog" aria-modal="true" aria-label="Settings">
+        <aside class="settings-nav">
+          <h3 class="settings-nav-title">Settings</h3>
+          <input class="settings-search" ref={search} placeholder="Find a setting" aria-label="Find a setting"
+            value={query()} onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              const first = matches()[0];
+              if (first && e.key === "Enter") selectTab(first.id);
+            }} />
+          <div class="settings-nav-list" role="tablist" aria-orientation="vertical">
+            <For each={matches()} fallback={<p class="hint">No matching sections</p>}>
               {(t) => (
-                <button role="tab" aria-selected={tab() === t.id} classList={{ active: tab() === t.id }} onClick={() => setTab(t.id)}>
+                <button
+                  role="tab"
+                  class="settings-nav-btn"
+                  aria-selected={tab() === t.id}
+                  classList={{ active: tab() === t.id }}
+                  onClick={() => selectTab(t.id)}
+                >
+                  <Icon name={t.icon} size={16} />
                   {t.label}
                 </button>
               )}
             </For>
           </div>
-          <button class="icon-btn-flat" title="Close (Esc)" onClick={close}>
-            ✕
-          </button>
-        </div>
-        <div class="settings-body">
-          <Switch>
-            <Match when={tab() === "accounts"}>
-              <AccountsTab />
-            </Match>
-            <Match when={tab() === "appearance"}>
-              <AppearanceTab />
-            </Match>
-            <Match when={tab() === "activity"}>
-              <ActivityTab />
-            </Match>
-            <Match when={tab() === "saves"}>
-              <SavesTab />
-            </Match>
-            <Match when={tab() === "library"}>
-              <LibraryTab />
-            </Match>
-          </Switch>
+          <div class="settings-nav-foot">Uni Launcher {updates.version()}</div>
+        </aside>
+
+        <div class="settings-pane">
+          <header class="settings-head">
+            <h3>{activeTab().label}</h3>
+            <button class="icon-btn-flat" title="Close (Esc)" onClick={close}>
+              <Icon name="close" size={16} />
+            </button>
+          </header>
+          <div class="settings-body" ref={body} role="tabpanel" aria-label={activeTab().label}>
+            <Switch>
+              <Match when={tab() === "general"}><GeneralTab /></Match>
+              <Match when={tab() === "controller"}><ControllerTab /></Match>
+              <Match when={tab() === "store"}><StoreTab /></Match>
+              <Match when={tab() === "accounts"}>
+                <AccountsTab />
+              </Match>
+              <Match when={tab() === "appearance"}>
+                <AppearanceTab />
+              </Match>
+              <Match when={tab() === "activity"}>
+                <ActivityTab />
+              </Match>
+              <Match when={tab() === "saves"}>
+                <SavesTab />
+              </Match>
+              <Match when={tab() === "library"}>
+                <LibraryTab />
+              </Match>
+            </Switch>
+          </div>
         </div>
       </div>
     </div>
@@ -75,6 +361,16 @@ export function SettingsDialog(props: { initialTab: Tab }) {
 // ---------------------------------------------------------------- accounts
 
 function LinkedAccounts(props: { platform: PlatformId }) {
+  const [retrying, setRetrying] = createSignal<number>();
+  async function retry(id: number) {
+    setRetrying(id);
+    try {
+      await store.act(() => api.retryAccount(id));
+      await store.refreshAccounts();
+    } finally {
+      setRetrying(undefined);
+    }
+  }
   const linked = () => store.accounts().filter((a) => a.platform === props.platform);
 
   async function unlink(a: AccountView) {
@@ -94,12 +390,13 @@ function LinkedAccounts(props: { platform: PlatformId }) {
           <div class="account-info">
             <strong>{a.display_name ?? a.account_id}</strong>
             <small class="muted">
-              {a.owned_count} owned · synced {relativeTime(a.last_sync)}
+              {a.owned_count} owned · Last successful sync {relativeTime(a.last_sync)}
             </small>
             <Show when={a.last_error}>
               <small class="error-text">Last sync failed: {a.last_error}</small>
             </Show>
           </div>
+          <button class="btn" disabled={!!retrying()} onClick={() => retry(a.id)}>{retrying() === a.id ? "Syncing…" : "Retry sync"}</button>
           <button class="btn btn-danger" onClick={() => unlink(a)}>
             Unlink
           </button>
@@ -178,7 +475,7 @@ function SteamLink() {
               spellcheck={false}
             />
             <button class="btn" onClick={() => api.openExternal("https://steamcommunity.com/dev/apikey")}>
-              Get a key ↗
+              Get a key <Icon name="external" size={13} />
             </button>
           </div>
         </label>
@@ -254,10 +551,10 @@ function EpicLink() {
           <ol class="steps">
             <li>
               <button class="btn" onClick={signIn}>
-                Sign in on epicgames.com ↗
+                Sign in on epicgames.com <Icon name="external" size={13} />
               </button>
             </li>
-            <li>After signing in, the page shows a short JSON text. Copy all of it (or just the authorizationCode value).</li>
+            <li>After signing in, copy the short JSON text (or just the authorizationCode value).</li>
             <li>
               <div class="input-row">
                 <input
@@ -275,8 +572,8 @@ function EpicLink() {
             </li>
           </ol>
           <p class="hint">
-            The code is single-use and expires in a few minutes. Only the resulting refresh token is kept, in the system
-            keychain. Never paste this code anywhere else.
+            The code is single-use and expires in a few minutes. Only the resulting refresh token is kept in the system
+            keychain.
           </p>
         </Show>
       </Show>
@@ -286,10 +583,16 @@ function EpicLink() {
 
 const LOCAL_ONLY: { platform: PlatformId; note: string }[] = [
   { platform: "riot", note: "No public account API for third-party launchers. Installed games are detected locally." },
-  { platform: "xbox", note: "Account linking (Xbox Live sign-in) arrives with friends and presence in a later milestone." },
+  { platform: "xbox", note: "Account linking (Xbox Live sign-in) arrives in a later milestone." },
   { platform: "minecraft", note: "Detected locally from the Minecraft Launcher; no account needed." },
   { platform: "curseforge", note: "Modpack instances are detected locally; no account needed." },
   { platform: "oneclient", note: "OneClient instances are read locally; its sign-in data is never touched." },
+  { platform: "gog", note: "Installed games are detected locally (GOG Galaxy and offline installers); no sign-in needed." },
+  { platform: "ea", note: "Installed games are detected from their install folders; no sign-in needed." },
+  { platform: "ubisoft", note: "Installed games are detected locally and launched through Ubisoft Connect." },
+  { platform: "battlenet", note: "Installed games are detected locally and launched through the Battle.net app." },
+  { platform: "itch", note: "Installed games are read from the itch app's local library; its sign-in data is never touched." },
+  { platform: "amazon", note: "Installed games are read from the Amazon Games app's local library; no sign-in needed." },
 ];
 
 function AccountsTab() {
@@ -312,19 +615,21 @@ function AccountsTab() {
     <div class="settings-stack">
       <div class="settings-intro">
         <p class="hint">
-          Linking an account adds games you own but haven't installed. Credentials live in the OS keychain; nothing is
-          sent anywhere except the platform's own servers.
+          Linking an account adds games you own but haven't installed. Credentials live in the OS keychain only.
         </p>
         <Show when={store.accounts().length > 0}>
           <button class="btn" disabled={syncing()} onClick={syncNow}>
-            <span classList={{ spin: syncing() }}>⟳</span> Sync now
+            <span classList={{ spin: syncing() }}>
+              <Icon name="refresh" size={14} />
+            </span>{" "}
+            Sync now
           </button>
         </Show>
       </div>
       <SteamLink />
       <EpicLink />
       <section class="settings-card">
-        <h4>Local only</h4>
+        <h4>Local detection</h4>
         <For each={LOCAL_ONLY}>
           {(p) => (
             <div class="local-row">
@@ -360,7 +665,6 @@ const COLOR_LABELS: [string, string][] = [
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function ThemeEditor(props: { initial: Theme; builtin: boolean; onSaved: (t: Theme) => void; onCancel: () => void }) {
-  // Built-ins are read-only: customizing one saves a renamed copy.
   const start = structuredClone(props.initial);
   if (props.builtin) {
     start.name = `${start.name} (custom)`;
@@ -373,7 +677,7 @@ function ThemeEditor(props: { initial: Theme; builtin: boolean; onSaved: (t: The
     const next = structuredClone(draft());
     fn(next);
     setDraft(next);
-    applyTheme(next); // live preview
+    applyTheme(next);
   }
 
   async function setEffect(effect: WindowEffect) {
@@ -584,7 +888,6 @@ function AppearanceTab() {
     });
     onCleanup(() => {
       void un.then((f) => f());
-      // Leaving mid-edit discards the preview.
       if (editing()) void api.activeTheme().then(applyTheme);
     });
   });
@@ -671,14 +974,14 @@ function AppearanceTab() {
                   </div>
                   <div class="theme-actions">
                     <button class="icon-btn-flat" title={t.builtin ? "Customize (creates a copy)" : "Edit"} onClick={() => edit(t.id, t.builtin)}>
-                      ✎
+                      <Icon name="edit" size={14} />
                     </button>
                     <button class="icon-btn-flat" title="Export .theme" onClick={() => exportTheme(t.id, t.name)}>
-                      ⇪
+                      <Icon name="upload" size={14} />
                     </button>
                     <Show when={!t.builtin}>
                       <button class="icon-btn-flat" title="Delete" onClick={() => remove(t.id, t.name)}>
-                        ✕
+                        <Icon name="trash" size={14} />
                       </button>
                     </Show>
                   </div>
@@ -688,13 +991,13 @@ function AppearanceTab() {
           </div>
           <div class="action-row">
             <button class="btn" onClick={importTheme}>
-              Import .theme…
+              <Icon name="download" size={14} /> Import .theme…
             </button>
             <button class="btn" onClick={() => api.openThemesFolder().catch((e) => store.toast(String(e), "error"))}>
-              Open themes folder
+              <Icon name="folder" size={14} /> Open themes folder
             </button>
           </div>
-          <p class="hint">Theme files edited in the themes folder are picked up live.</p>
+          <p class="hint">Theme files edited in the themes folder reload automatically.</p>
         </div>
       }
     >
@@ -723,7 +1026,6 @@ function ActivityTab() {
   const [discord, { refetch }] = createResource(() => api.discordState());
   const [clientId, setClientId] = createSignal(get("discord:client_id", ""));
   onMount(() => {
-    // Connection status changes in the background; poll while this tab is open.
     const t = window.setInterval(() => void refetch(), 3000);
     onCleanup(() => window.clearInterval(t));
   });
@@ -758,21 +1060,26 @@ function ActivityTab() {
   return (
     <div class="settings-stack">
       <section class="settings-card">
-        <h4>Playtime tracking</h4>
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={get("tracker:enabled", true)}
-            onChange={(e) => set("tracker:enabled", e.currentTarget.checked)}
-          />
-          Record play sessions for games in the library
-        </label>
+        <header>
+          <div>
+            <h4>Playtime tracking</h4>
+            <small class="muted">Record play sessions for games in the library</small>
+          </div>
+          <label class="toggle header-toggle">
+            <input
+              type="checkbox"
+              checked={get("tracker:enabled", true)}
+              onChange={(e) => set("tracker:enabled", e.currentTarget.checked)}
+            />
+            Enabled
+          </label>
+        </header>
         <p class="hint">
-          Detects games however they were started by checking which programs are running every few seconds. It only
-          reads program names and locations, never game memory, so it is safe with anti-cheat (Vanguard, EAC, BattlEye).
+          Detects running games safely by process name and path without reading game memory (safe with Vanguard, EAC,
+          BattlEye).
         </p>
-        <label>
-          <span>Count time as idle after no keyboard, mouse or controller input for</span>
+        <label class="setting-row">
+          <span>Idle threshold</span>
           <select
             class="select"
             value={String(get("tracker:idle_minutes", 5))}
@@ -786,10 +1093,6 @@ function ActivityTab() {
             <option value="30">30 minutes</option>
           </select>
         </label>
-        <p class="hint">
-          Idle time is kept separately and left out of playtime. Platform totals (like Steam's) are combined with
-          tracked time without counting anything twice.
-        </p>
       </section>
 
       <section class="settings-card">
@@ -811,22 +1114,17 @@ function ActivityTab() {
           </label>
         </header>
         <p class="hint">
-          Shows what you play on your Discord profile, for every platform, through the Discord app running on this PC.
-          No Discord login or token is involved.
+          Shows what you play on your Discord profile through the local Discord app. No Discord login or token is involved.
         </p>
         <Show when={get("discord:enabled", false)}>
           <ol class="steps">
             <li>
               <button class="btn" onClick={() => api.openExternal("https://discord.com/developers/applications")}>
-                Open the Discord Developer Portal ↗
+                Open Discord Developer Portal <Icon name="external" size={13} />
               </button>
             </li>
+            <li>Create a <strong>New Application</strong> and copy its <strong>Application ID</strong>:</li>
             <li>
-              Create a <strong>New Application</strong>. Its name is what Discord shows after “Playing”, e.g. “Games”;
-              the actual game title appears on the line below it.
-            </li>
-            <li>
-              Copy the <strong>Application ID</strong> and paste it here:
               <div class="input-row">
                 <input
                   placeholder="e.g. 1234567890123456789"
@@ -853,7 +1151,7 @@ function ActivityTab() {
               checked={get("discord:show_title", true)}
               onChange={(e) => set("discord:show_title", e.currentTarget.checked)}
             />
-            Show the game's name and artwork (off: “Playing a game”)
+            Show game name and artwork
           </label>
           <label class="toggle">
             <input
@@ -861,7 +1159,7 @@ function ActivityTab() {
               checked={get("discord:show_platform", true)}
               onChange={(e) => set("discord:show_platform", e.currentTarget.checked)}
             />
-            Show the platform (“on Steam”)
+            Show launcher (“on Steam”)
           </label>
           <label class="toggle">
             <input
@@ -877,9 +1175,8 @@ function ActivityTab() {
               checked={get("discord:stealth", false)}
               onChange={(e) => set("discord:stealth", e.currentTarget.checked)}
             />
-            Stealth mode: share nothing for now (also in the tray menu)
+            Stealth mode (share nothing)
           </label>
-          <p class="hint">Individual games can be hidden from Discord in their detail panel.</p>
         </Show>
       </section>
     </div>
@@ -891,7 +1188,6 @@ function ActivityTab() {
 function LibraryTab() {
   const [hasKey, { refetch }] = createResource(() => api.sgdbKeyPresent());
   const [key, setKey] = createSignal("");
-  const flag = (k: string) => store.settings()[k] !== false; // both default to on
 
   async function saveKey(value: string | null) {
     try {
@@ -904,78 +1200,89 @@ function LibraryTab() {
     }
   }
 
-  async function setFlag(k: string, v: boolean) {
-    await store.setSetting(k, v).catch((e) => store.toast(String(e), "error"));
-  }
-
   return (
     <div class="settings-stack">
       <section class="settings-card">
-        <h4>About & updates</h4>
-        <p>
-          Uni Launcher {updates.version()}
-          <Show when={updates.available()}>{(u) => <> · <strong>{u().version} is available</strong></>}</Show>
-        </p>
+        <h4>Library defaults</h4>
+        <p class="hint">These choices apply now and whenever the window opens. You can still change filters from the Library.</p>
         <label class="toggle">
-          <input type="checkbox" checked={flag(AUTO_CHECK_KEY)} onChange={(e) => setFlag(AUTO_CHECK_KEY, e.currentTarget.checked)} />
-          Check for new versions automatically
+          <input type="checkbox" checked={flag("ui:installed")} onChange={(e) => savePreference("ui:installed", e.currentTarget.checked)} />
+          Show installed games only by default
         </label>
-        <div class="action-row">
-          <Show
-            when={updates.available()}
-            fallback={
-              <button class="btn" disabled={updates.checking()} onClick={() => updates.checkNow(true)}>
-                {updates.checking() ? "Checking…" : "Check for updates"}
-              </button>
-            }
-          >
-            <button class="btn btn-primary" onClick={() => updates.setDialogOpen(true)}>
-              Update now
-            </button>
-          </Show>
-        </div>
-        <p class="hint">Updates come from the project's GitHub releases and are verified with its signing key before installing.</p>
+        <label class="setting-row">
+          <span>Default sort</span>
+          <select class="select" value={String(store.settings()["ui:sort"] ?? "recent")} onChange={(e) => savePreference("ui:sort", e.currentTarget.value)}>
+            <option value="recent">Recently played</option>
+            <option value="playtime">Most played</option>
+            <option value="az">A–Z</option>
+          </select>
+        </label>
+        <label class="setting-row">
+          <span>Home shelf</span>
+          <select class="select" value={String(store.settings()["ui:shelf"] ?? "recent")} onChange={(e) => savePreference("ui:shelf", e.currentTarget.value)}>
+            <option value="recent">Recently played</option>
+            <option value="queue">Play Next</option>
+          </select>
+        </label>
+        <label class="setting-row">
+          <span>All games layout</span>
+          <select class="select" value={store.layoutFor("all").mode} onChange={(e) => store.setLayout({ mode: e.currentTarget.value as LayoutMode }, "all")}>
+            <option value="hero">Tiles</option>
+            <option value="grid">Covers</option>
+            <option value="list">List</option>
+          </select>
+        </label>
+        <label class="setting-row">
+          <span>All games density</span>
+          <select class="select" value={store.layoutFor("all").density} onChange={(e) => store.setLayout({ density: e.currentTarget.value as Density }, "all")}>
+            <option value="compact">Compact</option>
+            <option value="comfortable">Comfortable</option>
+            <option value="spacious">Spacious</option>
+          </select>
+        </label>
       </section>
       <section class="settings-card">
-        <h4>Keep the library up to date</h4>
-        <label class="toggle">
-          <input type="checkbox" checked={flag("library:auto_sync")} onChange={(e) => setFlag("library:auto_sync", e.currentTarget.checked)} />
-          Update the library automatically
-        </label>
+        <header>
+          <div>
+            <h4>Automatic sync</h4>
+            <small class="muted">Keep library up to date automatically</small>
+          </div>
+          <label class="toggle header-toggle">
+            <input type="checkbox" checked={flag("library:auto_sync")} onChange={(e) => savePreference("library:auto_sync", e.currentTarget.checked)} />
+            Enabled
+          </label>
+        </header>
         <p class="hint">
-          Installs, uninstalls and updates show up within seconds (Steam, Epic, Riot, CurseForge and OneClient install
-          folders are watched). Linked accounts re-sync every 45 minutes, when you come back to the window, and a few
-          minutes after you open a store page, so new purchases and claimed free games appear on their own.
+          Sync linked accounts at startup and periodically, and watch install folders. A local scan still runs at startup when this is off.
         </p>
       </section>
-      <section class="settings-card">
-        <h4>Window</h4>
-        <label class="toggle">
-          <input type="checkbox" checked={flag("close_to_tray")} onChange={(e) => setFlag("close_to_tray", e.currentTarget.checked)} />
-          Closing the window keeps the launcher in the tray
-        </label>
-        <label class="toggle">
-          <input
-            type="checkbox"
-            checked={flag("minimize_on_launch")}
-            onChange={(e) => setFlag("minimize_on_launch", e.currentTarget.checked)}
-          />
-          Close the window to the tray when a game starts
-        </label>
-        <p class="hint">In the tray the window is fully unloaded, so the launcher uses almost no memory while you play.</p>
-      </section>
-
+      <BackupSettings />
       <section class="settings-card">
         <h4>Artwork</h4>
         <p class="hint">
-          Steam artwork is fetched automatically. For other games (Riot, Minecraft, manual entries), add a free SteamGridDB
-          API key.
+          High-res artwork is fetched automatically from Steam and local launcher files. Add a free SteamGridDB API key
+          for Riot, indie, and custom entries — or browse and pick art per game from its detail menu.
         </p>
+        <div class="action-row">
+          <button
+            class="btn"
+            onClick={async () => {
+              try {
+                const n = await api.refreshAllArt();
+                store.toast(n ? `Upgrading ${n} artwork slots in the background…` : "No artwork slots to refresh");
+              } catch (e) {
+                store.toast(String(e), "error");
+              }
+            }}
+          >
+            <Icon name="refresh" size={14} /> Refresh &amp; upgrade all artwork
+          </button>
+        </div>
         <Show
           when={!hasKey()}
           fallback={
             <div class="account-row">
-              <span>SteamGridDB key saved in the system keychain.</span>
+              <span>SteamGridDB key saved in keychain.</span>
               <button class="btn btn-danger" onClick={() => saveKey(null)}>
                 Remove
               </button>
@@ -992,7 +1299,7 @@ function LibraryTab() {
               spellcheck={false}
             />
             <button class="btn" onClick={() => api.openExternal("https://www.steamgriddb.com/profile/preferences/api")}>
-              Get a key ↗
+              Get a key <Icon name="external" size={13} />
             </button>
             <button class="btn btn-primary" disabled={!/^[0-9a-fA-F]{32}$/.test(key().trim())} onClick={() => saveKey(key().trim())}>
               Save

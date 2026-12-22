@@ -9,6 +9,12 @@ members = [
     "crates/connectors/minecraft",
     "crates/connectors/curseforge",
     "crates/connectors/oneclient",
+    "crates/connectors/gog",
+    "crates/connectors/ea",
+    "crates/connectors/ubisoft",
+    "crates/connectors/battlenet",
+    "crates/connectors/itch",
+    "crates/connectors/amazon",
     "crates/artwork",
     "crates/tracker",
     "crates/discord",
@@ -18,7 +24,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.89"
@@ -32,6 +38,12 @@ ugl-xbox = { path = "crates/connectors/xbox" }
 ugl-minecraft = { path = "crates/connectors/minecraft" }
 ugl-curseforge = { path = "crates/connectors/curseforge" }
 ugl-oneclient = { path = "crates/connectors/oneclient" }
+ugl-gog = { path = "crates/connectors/gog" }
+ugl-ea = { path = "crates/connectors/ea" }
+ugl-ubisoft = { path = "crates/connectors/ubisoft" }
+ugl-battlenet = { path = "crates/connectors/battlenet" }
+ugl-itch = { path = "crates/connectors/itch" }
+ugl-amazon = { path = "crates/connectors/amazon" }
 ugl-artwork = { path = "crates/artwork" }
 ugl-tracker = { path = "crates/tracker" }
 ugl-discord = { path = "crates/discord" }

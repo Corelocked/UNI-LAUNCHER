@@ -16,6 +16,12 @@ fn main() {
         Arc::new(ugl_minecraft::MinecraftConnector::default()),
         Arc::new(ugl_curseforge::CurseForgeConnector::default()),
         Arc::new(ugl_oneclient::OneClientConnector::default()),
+        Arc::new(ugl_gog::GogConnector::default()),
+        Arc::new(ugl_ea::EaConnector::default()),
+        Arc::new(ugl_ubisoft::UbisoftConnector::default()),
+        Arc::new(ugl_battlenet::BattlenetConnector::default()),
+        Arc::new(ugl_itch::ItchConnector::default()),
+        Arc::new(ugl_amazon::AmazonConnector::default()),
     ];
     let total = Instant::now();
     for c in connectors {

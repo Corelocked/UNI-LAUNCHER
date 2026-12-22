@@ -38,7 +38,7 @@ fn apply(tx: &Transaction<'_>, platform: PlatformId, games: &[DiscoveredGame], n
             tracing::warn!(%platform, id = %game.platform_game_id, "duplicate id in results, keeping first");
             continue;
         }
-        let existing: Option<(i64, i64, bool)> = tx
+        let mut existing: Option<(i64, i64, bool)> = tx
             .query_row(
                 "SELECT id, game_id, installed FROM game_sources WHERE platform = ?1 AND platform_game_id = ?2",
                 params![platform.as_str(), game.platform_game_id],
@@ -46,6 +46,20 @@ fn apply(tx: &Transaction<'_>, platform: PlatformId, games: &[DiscoveredGame], n
             )
             .optional()?;
 
+        // Promote a manually catalogued title in place the first time a connector recognizes it.
+        if existing.is_none() && game.group_by_title {
+            existing = tx
+                .query_row(
+                    "UPDATE game_sources SET platform_game_id = ?1 WHERE id = (
+                     SELECT s.id FROM games g JOIN game_sources s ON s.game_id = g.id
+                     WHERE g.dedup_key = ?2 AND s.platform = ?3 AND s.platform_game_id LIKE 'catalog:%'
+                       AND s.installed = 0 AND s.access IS NOT NULL ORDER BY s.id LIMIT 1
+                 ) RETURNING id, game_id, installed",
+                    params![game.platform_game_id, normalize_title(&game.title), platform.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+        }
         let source_id = match existing {
             Some((source_id, game_id, was_installed)) => {
                 update_source(tx, source_id, game, now, signal, was_installed)?;
@@ -260,6 +274,14 @@ fn upsert_art(
 ) -> Result<()> {
     for kind in ArtKind::ALL {
         let mut origins: Vec<ArtRef> = game.art.get(kind).to_vec();
+        // Free high-res fallback for non-Steam multiplatform games via Steam's public catalog.
+        let use_steam_search = !matches!(
+            platform,
+            PlatformId::Steam | PlatformId::Minecraft | PlatformId::Curseforge | PlatformId::Oneclient
+        );
+        if use_steam_search && !origins.iter().any(|o| matches!(o, ArtRef::SteamTitleSearch { .. })) {
+            origins.push(ArtRef::SteamTitleSearch { title: game.title.clone() });
+        }
         // Generic last resort: SteamGridDB by title (or appid), if the user configured a key.
         if !origins.iter().any(|o| matches!(o, ArtRef::SteamGridDb { .. })) {
             let steam_appid = (platform == PlatformId::Steam).then(|| game.platform_game_id.parse().ok()).flatten();

@@ -79,6 +79,9 @@ pub enum ArtRef {
     Url { url: String },
     /// Resolve via Steam's public store-browse API (hashed asset paths).
     SteamStore { appid: u32 },
+    /// Match a non-Steam game title against Steam's public store search to borrow
+    /// official high-res Steam artwork with no API key required.
+    SteamTitleSearch { title: String },
     /// Look up by Steam appid or title on SteamGridDB (requires the user's API key).
     SteamGridDb { title: String, steam_appid: Option<u32> },
     /// Mojang's official key art for a Minecraft: Java Edition version

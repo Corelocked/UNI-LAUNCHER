@@ -214,6 +214,8 @@ fn store_of(platform: PlatformId) -> Store {
         PlatformId::Steam => Store::Steam,
         PlatformId::Epic => Store::Epic,
         PlatformId::Xbox => Store::Microsoft,
+        PlatformId::Gog => Store::Gog,
+        PlatformId::Ubisoft => Store::Uplay,
         _ => Store::Other,
     }
 }

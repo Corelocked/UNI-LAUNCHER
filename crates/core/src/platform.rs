@@ -13,12 +13,18 @@ pub enum PlatformId {
     Minecraft,
     Curseforge,
     Oneclient,
+    Gog,
+    Ea,
+    Ubisoft,
+    Battlenet,
+    Itch,
+    Amazon,
     /// User-added executables that no store knows about.
     Manual,
 }
 
 impl PlatformId {
-    pub const ALL: [PlatformId; 8] = [
+    pub const ALL: [PlatformId; 14] = [
         Self::Steam,
         Self::Riot,
         Self::Epic,
@@ -26,6 +32,12 @@ impl PlatformId {
         Self::Minecraft,
         Self::Curseforge,
         Self::Oneclient,
+        Self::Gog,
+        Self::Ea,
+        Self::Ubisoft,
+        Self::Battlenet,
+        Self::Itch,
+        Self::Amazon,
         Self::Manual,
     ];
 
@@ -38,6 +50,12 @@ impl PlatformId {
             Self::Minecraft => "minecraft",
             Self::Curseforge => "curseforge",
             Self::Oneclient => "oneclient",
+            Self::Gog => "gog",
+            Self::Ea => "ea",
+            Self::Ubisoft => "ubisoft",
+            Self::Battlenet => "battlenet",
+            Self::Itch => "itch",
+            Self::Amazon => "amazon",
             Self::Manual => "manual",
         }
     }
@@ -51,6 +69,12 @@ impl PlatformId {
             Self::Minecraft => "Minecraft",
             Self::Curseforge => "CurseForge",
             Self::Oneclient => "OneClient",
+            Self::Gog => "GOG",
+            Self::Ea => "EA app",
+            Self::Ubisoft => "Ubisoft Connect",
+            Self::Battlenet => "Battle.net",
+            Self::Itch => "itch.io",
+            Self::Amazon => "Amazon Games",
             Self::Manual => "Manual",
         }
     }

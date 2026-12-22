@@ -40,6 +40,7 @@ pub mod keys {
     pub const STORE_EPIC_FREE: &str = "store:epic_free";
     /// Desktop notification when a game becomes free to keep.
     pub const STORE_NOTIFY: &str = "store:notify_free";
+    pub const STORE_NOTIFY_WISHLIST: &str = "store:notify_wishlist";
     /// Check the stores in the background (every few hours).
     pub const STORE_AUTO_REFRESH: &str = "store:auto_refresh";
     /// Store region for prices ("PH", "US"…); empty = the OS region.

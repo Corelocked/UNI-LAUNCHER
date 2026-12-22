@@ -6,24 +6,38 @@ export interface PlatformStyle {
   mark: string;
   bg: string;
   fg: string;
+  /** Distinct accent color used in charts and storage drive breakdown bars. */
+  color: string;
 }
 
 export const PLATFORMS: Record<PlatformId, PlatformStyle> = {
-  steam: { name: "Steam", mark: "S", bg: "#1b2838", fg: "#66c0f4" },
-  riot: { name: "Riot Games", mark: "R", bg: "#d13639", fg: "#ffffff" },
-  epic: { name: "Epic Games", mark: "E", bg: "#2a2a2a", fg: "#ffffff" },
-  xbox: { name: "Xbox", mark: "X", bg: "#107c10", fg: "#ffffff" },
-  minecraft: { name: "Minecraft", mark: "MC", bg: "#5b8731", fg: "#ffffff" },
-  curseforge: { name: "CurseForge", mark: "CF", bg: "#f16436", fg: "#ffffff" },
-  oneclient: { name: "OneClient", mark: "OC", bg: "#3a5bd9", fg: "#ffffff" },
-  manual: { name: "Manual", mark: "+", bg: "#4b5563", fg: "#ffffff" },
+  steam: { name: "Steam", mark: "S", bg: "#1b2838", fg: "#66c0f4", color: "#3b82f6" },
+  riot: { name: "Riot Games", mark: "R", bg: "#d13639", fg: "#ffffff", color: "#ef4444" },
+  epic: { name: "Epic Games", mark: "E", bg: "#2a2a2a", fg: "#ffffff", color: "#94a3b8" },
+  xbox: { name: "Xbox", mark: "X", bg: "#107c10", fg: "#ffffff", color: "#22c55e" },
+  minecraft: { name: "Minecraft", mark: "MC", bg: "#5b8731", fg: "#ffffff", color: "#65a30d" },
+  curseforge: { name: "CurseForge", mark: "CF", bg: "#f16436", fg: "#ffffff", color: "#f97316" },
+  oneclient: { name: "OneClient", mark: "OC", bg: "#3a5bd9", fg: "#ffffff", color: "#6366f1" },
+  gog: { name: "GOG", mark: "G", bg: "#7b2d8e", fg: "#ffffff", color: "#a855f7" },
+  ea: { name: "EA app", mark: "EA", bg: "#ff4747", fg: "#ffffff", color: "#fb7185" },
+  ubisoft: { name: "Ubisoft Connect", mark: "U", bg: "#0062e6", fg: "#ffffff", color: "#0ea5e9" },
+  battlenet: { name: "Battle.net", mark: "B", bg: "#148eff", fg: "#ffffff", color: "#38bdf8" },
+  itch: { name: "itch.io", mark: "it", bg: "#fa5c5c", fg: "#ffffff", color: "#ec4899" },
+  amazon: { name: "Amazon Games", mark: "A", bg: "#232f3e", fg: "#ff9900", color: "#f59e0b" },
+  manual: { name: "Manual", mark: "+", bg: "#4b5563", fg: "#ffffff", color: "#6b7280" },
 };
 
 export const PLATFORM_ORDER: PlatformId[] = [
   "steam",
   "epic",
   "xbox",
+  "gog",
+  "ea",
+  "ubisoft",
+  "battlenet",
   "riot",
+  "amazon",
+  "itch",
   "minecraft",
   "curseforge",
   "oneclient",

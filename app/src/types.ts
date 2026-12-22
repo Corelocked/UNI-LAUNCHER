@@ -8,6 +8,12 @@ export type PlatformId =
   | "minecraft"
   | "curseforge"
   | "oneclient"
+  | "gog"
+  | "ea"
+  | "ubisoft"
+  | "battlenet"
+  | "itch"
+  | "amazon"
   | "manual";
 
 export type Support = "official" | "local" | "unofficial" | "deep_link" | "none";
@@ -32,7 +38,17 @@ export interface ArtImage {
   version: number;
 }
 
+export type GameEdit =
+  | { kind: "prefer"; source: number | null }
+  | { kind: "progress"; value: string }
+  | { kind: "coop"; value: boolean }
+  | { kind: "queue"; action: "add" | "remove" | "up" | "down" }
+  | { kind: "access"; source: number; value: string | null };
+
 export interface SourceView {
+  platform_game_id: string;
+  access: string | null;
+  installed_at: number | null;
   id: number;
   platform: PlatformId;
   title: string;
@@ -62,6 +78,11 @@ export interface UpdateState {
 }
 
 export interface GameView {
+  preferred_source: number | null;
+  progress: string;
+  finished_at: number | null;
+  queue_position: number | null;
+  local_coop: boolean;
   id: number;
   title: string;
   sort_title: string;
@@ -81,6 +102,15 @@ export interface GameView {
 }
 
 export type ArtKind = "cover" | "hero" | "logo";
+
+export interface ArtCandidate {
+  url: string;
+  thumb: string;
+  source: string;
+  width: number | null;
+  height: number | null;
+  label: string | null;
+}
 
 export interface PlatformScan {
   platform: PlatformId;
@@ -203,11 +233,12 @@ export interface ThemeSummary {
 
 // ---------- UI ----------
 
+export type SettingsTab = "general" | "accounts" | "appearance" | "activity" | "saves" | "library" | "controller" | "store";
 export type SortKey = "recent" | "playtime" | "az";
 /** Library tab: "all" | "favorites" | "hidden" | "collection:<id>" */
 export type View = string;
 /** Top-level page in the title bar. */
-export type Page = "home" | "library" | "activity" | "store";
+export type Page = "home" | "library" | "activity" | "store" | "storage";
 
 export type StoreId = "steam" | "epic";
 export type StoreLink =
@@ -221,6 +252,25 @@ export interface StorePrice {
   original: number;
   final: number;
   discount_percent: number;
+  /** Store-formatted prices ("$38.99"), set when `currency` is empty. */
+  formatted_final?: string | null;
+  formatted_original?: string | null;
+}
+
+export interface StoreReview {
+  percent_positive: number;
+  count: number;
+  /** Steam's wording, e.g. "Very Positive". */
+  label: string;
+}
+
+export interface StoreItemDetails {
+  description: string | null;
+  tags: string[];
+  review: StoreReview | null;
+  released: number | null;
+  coming_soon: boolean;
+  free_to_play: boolean;
 }
 
 export interface StoreItem {
@@ -235,6 +285,33 @@ export interface StoreItem {
   free_from: number | null;
   free_until: number | null;
   discount_until: number | null;
+  details?: StoreItemDetails | null;
+}
+
+export type DiscoverSort = "relevance" | "top_sellers" | "newest" | "price_low";
+export type DiscoverPrice = "any" | "free" | "on_sale";
+
+export interface DiscoverQuery {
+  term: string;
+  /** Steam tag ids; results have all of them. */
+  tags: number[];
+  sort: DiscoverSort;
+  price: DiscoverPrice;
+  start: number;
+}
+
+export interface DiscoverPage {
+  items: StoreItem[];
+  /** Offset of the next page, when there may be more. */
+  next: number | null;
+}
+
+export interface Recommendations {
+  items: StoreItem[];
+  /** Genres the picks are based on, strongest first. */
+  tags: string[];
+  /** Played games those genres came from. */
+  based_on: string[];
 }
 
 export interface StoreShelf {

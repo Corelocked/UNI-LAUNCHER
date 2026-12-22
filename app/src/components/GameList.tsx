@@ -2,11 +2,13 @@ import { createVirtualizer } from "@tanstack/solid-virtual";
 import { For, Index, Show, createEffect, on } from "solid-js";
 import { artUrl } from "../api";
 import { duration, placeholderArt, relativeTime } from "../format";
+import { store } from "../store";
 import type { Density, GameView } from "../types";
 import { Art, gamePlatforms, primarySource } from "./GameCard";
+import { Icon } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
 
-const ROW_H: Record<Density, number> = { compact: 44, comfortable: 60, spacious: 84 };
+const ROW_H: Record<Density, number> = { compact: 44, comfortable: 58, spacious: 78 };
 
 /** Virtualized table-like list. Fixed row height keeps scrolling O(visible rows). */
 export function GameList(props: {
@@ -26,8 +28,8 @@ export function GameList(props: {
     getScrollElement: () => scrollEl,
     estimateSize: () => rowH(),
     overscan: 8,
-    paddingStart: 8,
-    paddingEnd: 24,
+    paddingStart: 6,
+    paddingEnd: 20,
   });
   createEffect(on(rowH, () => virtualizer.measure(), { defer: true }));
   createEffect(on(() => props.resetKey, () => scrollEl.scrollTo({ top: 0 }), { defer: true }));
@@ -48,48 +50,66 @@ export function GameList(props: {
             const game = () => props.games[row().index];
             return (
               <Show when={game()}>
-                {(g) => (
-                  <div
-                    class="list-row"
-                    classList={{ selected: props.selectedId === g().id, uninstalled: !g().installed }}
-                    style={{ transform: `translateY(${row().start}px)`, height: `${rowH()}px` }}
-                    tabIndex={0}
-                    onClick={() => props.onSelect(g().id)}
-                    onDblClick={() => props.onPlay(g())}
-                    onKeyDown={(e) => e.key === "Enter" && props.onPlay(g())}
-                  >
-                    <div class="list-thumb" style={{ background: placeholderArt(g().title) }}>
-                      <Art src={artUrl(g().cover)} title={g().title} />
-                    </div>
-                    <div class="list-title">
-                      <span>
-                        <Show when={g().favorite}>
-                          <span class="list-fav">★ </span>
+                {(g) => {
+                  const playing = () => store.playing().has(g().id);
+                  return (
+                    <div
+                      class="list-row"
+                      classList={{ selected: props.selectedId === g().id, uninstalled: !g().installed }}
+                      style={{ transform: `translateY(${row().start}px)`, height: `${rowH()}px` }}
+                      tabIndex={0}
+                      onClick={() => props.onSelect(g().id)}
+                      onDblClick={() => props.onPlay(g())}
+                      onKeyDown={(e) => e.key === "Enter" && props.onPlay(g())}
+                    >
+                      <div class="list-thumb" style={{ background: placeholderArt(g().title) }}>
+                        <Art src={artUrl(g().cover)} title={g().title} />
+                      </div>
+                      <div class="list-title">
+                        <span class="list-title-main">
+                          <Show when={g().favorite}>
+                            <span class="list-fav" title="Favorite">
+                              <Icon name="star" size={12} solid />
+                            </span>
+                          </Show>
+                          <span>{g().title}</span>
+                        </span>
+                        <Show when={props.density !== "compact"}>
+                          <small>
+                            {playing()
+                              ? "Playing now"
+                              : (primarySource(g())?.subtitle ?? (g().installed ? "Installed" : "Not installed"))}
+                          </small>
                         </Show>
-                        {g().title}
-                      </span>
-                      <Show when={props.density !== "compact"}>
-                        <small>{primarySource(g())?.subtitle ?? (g().installed ? "Installed" : "Not installed")}</small>
+                      </div>
+                      <div class="list-badges">
+                        <For each={gamePlatforms(g())}>{(p) => <PlatformBadge platform={p} />}</For>
+                      </div>
+                      <span class="muted list-num">{relativeTime(g().last_played)}</span>
+                      <span class="muted list-num">{duration(g().playtime_secs)}</span>
+                      <Show
+                        when={g().installed && !playing()}
+                        fallback={
+                          <Show when={playing()}>
+                            <span class="session-live">
+                              <span class="live-dot" /> Live
+                            </span>
+                          </Show>
+                        }
+                      >
+                        <button
+                          class="btn list-play"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            props.onPlay(g());
+                          }}
+                        >
+                          <Icon name="play" size={12} solid /> Play
+                        </button>
                       </Show>
                     </div>
-                    <div class="list-badges">
-                      <For each={gamePlatforms(g())}>{(p) => <PlatformBadge platform={p} />}</For>
-                    </div>
-                    <span class="muted">{relativeTime(g().last_played)}</span>
-                    <span class="muted">{duration(g().playtime_secs)}</span>
-                    <Show when={g().installed}>
-                      <button
-                        class="btn list-play"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          props.onPlay(g());
-                        }}
-                      >
-                        ▶ Play
-                      </button>
-                    </Show>
-                  </div>
-                )}
+                  );
+                }}
               </Show>
             );
           }}

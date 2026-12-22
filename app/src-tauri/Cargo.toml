@@ -40,6 +40,12 @@ ugl-xbox.workspace = true
 ugl-minecraft.workspace = true
 ugl-curseforge.workspace = true
 ugl-oneclient.workspace = true
+ugl-gog.workspace = true
+ugl-ea.workspace = true
+ugl-ubisoft.workspace = true
+ugl-battlenet.workspace = true
+ugl-itch.workspace = true
+ugl-amazon.workspace = true
 ugl-artwork.workspace = true
 ugl-tracker.workspace = true
 ugl-discord.workspace = true
@@ -47,8 +53,11 @@ ugl-saves.workspace = true
 ugl-store.workspace = true
 time.workspace = true
 image.workspace = true
+walkdir.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Globalization",

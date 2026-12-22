@@ -1,5 +1,6 @@
-import { ask, open } from "@tauri-apps/plugin-dialog";
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { open } from "@tauri-apps/plugin-dialog";
+import { ask } from "../dialogs";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { api, joinArgs, splitArgs } from "../api";
 import { useClock } from "../clock";
@@ -7,8 +8,8 @@ import { duration, elapsed, placeholderArt, relativeTime, updateLabel } from "..
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
 import type { GameView, SourceView } from "../types";
-import { TileArt, gameLine } from "./GameCard";
 import { ArtworkDialog } from "./ArtworkDialog";
+import { TileArt, gameLine } from "./GameCard";
 import { Icon } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
 import { SavesSection } from "./SavesSection";
@@ -75,17 +76,28 @@ function MergePicker(props: { game: GameView; onDone: () => void }) {
 
 export function DetailPanel(props: { game: GameView }) {
   const now = useClock();
-  const [sourceId, setSourceId] = createSignal<number | null>(null);
+  const { sourceId, setSourceId } = store;
   const [merging, setMerging] = createSignal(false);
   const [editingArt, setEditingArt] = createSignal(false);
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  let menuRoot: HTMLDivElement | undefined;
+
+  onMount(() => {
+    const onDown = (e: PointerEvent) => {
+      if (menuOpen() && menuRoot && !menuRoot.contains(e.target as Node)) setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    onCleanup(() => window.removeEventListener("pointerdown", onDown));
+  });
+
   // Default to the first (installed-first) source whenever another game is selected.
   createEffect(
     on(
       () => props.game.id,
       () => {
-        setSourceId(props.game.sources[0]?.id ?? null);
         setMerging(false);
         setEditingArt(false);
+        setMenuOpen(false);
       },
     ),
   );
@@ -147,300 +159,383 @@ export function DetailPanel(props: { game: GameView }) {
   return (
     <aside class="detail">
       <div class="detail-scroll">
-      <div class="detail-hero" style={{ background: placeholderArt(props.game.title) }}>
-        <TileArt game={props.game} />
-        <Show when={source()}>
-          {(s) => (
-            <span class="detail-tag">
-              <PlatformBadge platform={s().platform} />
-              {PLATFORMS[s().platform].name}
-            </span>
-          )}
-        </Show>
-        <button class="bar-btn detail-art-edit" title="Edit artwork" onClick={() => setEditingArt(true)}>
-          <Icon name="edit" size={15} />
-        </button>
-        <button class="bar-btn detail-close" title="Close (Esc)" onClick={() => store.setSelectedId(null)}>
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-
-      <div class="detail-body">
-        <div class="detail-heading">
-          <h2 class="detail-title">{props.game.title}</h2>
-          <p class="detail-sub">{gameLine(props.game)}</p>
+        <div class="detail-hero" style={{ background: placeholderArt(props.game.title) }}>
+          <TileArt game={props.game} />
+          <Show when={source()}>
+            {(s) => (
+              <span class="detail-tag">
+                <PlatformBadge platform={s().platform} />
+                {PLATFORMS[s().platform].name}
+              </span>
+            )}
+          </Show>
+          <div class="detail-hero-actions">
+            <div class="popover-wrap" ref={menuRoot}>
+              <button class="detail-hero-btn" title="More actions" onClick={() => setMenuOpen(!menuOpen())}>
+                <Icon name="more" size={16} />
+              </button>
+              <Show when={menuOpen()}>
+                <div class="popover popover-menu">
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setEditingArt(true);
+                    }}
+                  >
+                    <Icon name="image" size={15} /> Edit artwork
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void store.act(() => api.setHidden(props.game.id, !props.game.hidden));
+                    }}
+                  >
+                    <Icon name={props.game.hidden ? "eye" : "eyeOff"} size={15} />
+                    {props.game.hidden ? "Unhide game" : "Hide game"}
+                  </button>
+                  <Show when={source()?.can_uninstall && source()?.installed}>
+                    <button
+                      class="menu-danger"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void uninstall(source()!);
+                      }}
+                    >
+                      <Icon name="trash" size={15} /> Uninstall
+                    </button>
+                  </Show>
+                  <Show when={isManualOnly()}>
+                    <button
+                      class="menu-danger"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void removeManual();
+                      }}
+                    >
+                      <Icon name="trash" size={15} /> Remove from library
+                    </button>
+                  </Show>
+                </div>
+              </Show>
+            </div>
+            <button class="detail-hero-btn detail-close" title="Close (Esc)" onClick={() => store.setSelectedId(null)}>
+              <Icon name="close" size={15} />
+            </button>
+          </div>
         </div>
 
-        <Show when={props.game.sources.length > 1}>
-          <div class="section-label">Available on</div>
-          <div class="source-list">
-            <For each={props.game.sources}>
-              {(s) => (
-                <div class="source-row">
-                  <button
-                    class="source-chip"
-                    classList={{ active: s.id === source()?.id, missing: !s.installed }}
-                    onClick={() => setSourceId(s.id)}
-                  >
-                    <PlatformBadge platform={s.platform} size="md" />
-                    <span class="source-chip-text">
-                      <span>{PLATFORMS[s.platform].name}</span>
-                      <small>
-                        {s.installed ? (s.subtitle ?? "Installed") : s.owned ? "Owned · not installed" : "Not installed"}
-                      </small>
-                    </span>
-                  </button>
-                  <button class="icon-btn-flat" title="Split into a separate entry" onClick={() => split(s)}>
-                    ⇥
-                  </button>
-                </div>
-              )}
-            </For>
+        <div class="detail-body">
+          <div class="detail-heading">
+            <h2 class="detail-title">{props.game.title}</h2>
+            <p class="detail-sub">{gameLine(props.game)}</p>
           </div>
-        </Show>
 
-        <Show when={source()}>
-          {(s) => (
-            <>
-              <Show when={store.playing().get(props.game.id)}>
-                {(l) => (
-                  <div class="now-playing-chip">
-                    <span class="live-dot" aria-hidden="true" />
-                    Playing now · {elapsed(l().started_at, now())}
+          <Show when={store.playing().get(props.game.id)}>
+            {(l) => (
+              <div class="now-playing-chip">
+                <span class="live-dot" aria-hidden="true" />
+                Playing now · {elapsed(l().started_at, now())}
+              </div>
+            )}
+          </Show>
+
+          <Show when={props.game.sources.length > 1}>
+            <div class="section-label">Play using</div>
+            <div class="source-list">
+              <For each={props.game.sources}>
+                {(s) => (
+                  <div class="source-row">
+                    <button
+                      class="source-chip"
+                      classList={{ active: s.id === source()?.id, missing: !s.installed }}
+                      onClick={() => setSourceId(s.id)}
+                    >
+                      <PlatformBadge platform={s.platform} size="md" />
+                      <span class="source-chip-text">
+                        <span>{PLATFORMS[s.platform].name}</span>
+                        <small>
+                          {s.installed ? (s.subtitle ?? "Installed") : "Not installed"}
+                          {s.access === "subscription" ? " · Subscription" : s.owned || s.access === "owned" ? " · Owned" : ""}
+                          {props.game.preferred_source === s.id ? " · Preferred" : ""}
+                        </small>
+                      </span>
+                    </button>
+                    <button class="icon-btn-flat" title={props.game.preferred_source === s.id ? "Clear preferred copy" : "Make preferred copy"}
+                      aria-pressed={props.game.preferred_source === s.id}
+                      onClick={() => {
+                        setSourceId(null);
+                        void store.edit(props.game.id, { kind: "prefer", source: props.game.preferred_source === s.id ? null : s.id });
+                      }}>
+                      <Icon name="star" size={15} solid={props.game.preferred_source === s.id} />
+                    </button>
+                    <button class="icon-btn-flat" title="Split into a separate entry" onClick={() => split(s)}>
+                      <Icon name="split" size={15} />
+                    </button>
                   </div>
                 )}
-              </Show>
-              <Show when={runnable(s()) && caps()?.launch_granularity === "client_only" && !s().exe_override}>
-                <p class="hint">
-                  {PLATFORMS[s().platform].name} has no supported way to start this item from another app, so this opens{" "}
-                  {PLATFORMS[s().platform].name} and you pick it there.
-                </p>
-              </Show>
-              <Show when={s().update}>
-                {(u) => (
-                  <div class="update-banner" classList={{ active: u().status === "downloading" }}>
-                    <div class="update-text">
-                      <strong>{updateLabel(u())}</strong>
-                      <Show when={u().status === "downloading" && u().total && u().downloaded != null}>
-                        <span class="update-track">
-                          <span class="update-fill" style={{ width: `${(u().downloaded! / u().total!) * 100}%` }} />
+              </For>
+            </div>
+          </Show>
+
+          <Show when={source()}>
+            {(s) => (
+              <>
+                <Show when={runnable(s()) && caps()?.launch_granularity === "client_only" && !s().exe_override}>
+                  <p class="hint">
+                    {PLATFORMS[s().platform].name} has no supported way to start this item directly, so this opens{" "}
+                    {PLATFORMS[s().platform].name} instead.
+                  </p>
+                </Show>
+
+                <Show when={s().update}>
+                  {(u) => (
+                    <div class="update-banner" classList={{ active: u().status === "downloading" }}>
+                      <div class="update-text">
+                        <strong>{updateLabel(u())}</strong>
+                        <Show when={u().status === "downloading" && u().total && u().downloaded != null}>
+                          <span class="update-track">
+                            <span class="update-fill" style={{ width: `${(u().downloaded! / u().total!) * 100}%` }} />
+                          </span>
+                        </Show>
+                        <span class="muted">
+                          {u().status === "downloading"
+                            ? "Downloading in Steam…"
+                            : "Open Steam Downloads to start this update."}
                         </span>
+                      </div>
+                      <Show when={s().platform === "steam"}>
+                        <button class="btn" onClick={() => store.act(() => api.update(s().id))}>
+                          {u().status === "downloading" ? "View" : "Update"}
+                        </button>
                       </Show>
-                      <span class="muted">
-                        {u().status === "downloading"
-                          ? "Steam is downloading it; progress updates here on its own."
-                          : "Steam runs updates. Open its Downloads page to start or resume it."}
-                      </span>
                     </div>
-                    <Show when={s().platform === "steam"}>
-                      <button class="btn" onClick={() => store.act(() => api.update(s().id))}>
-                        {u().status === "downloading" ? "View in Steam" : "Update"}
+                  )}
+                </Show>
+
+                <Show when={!runnable(s()) && s().can_install}>
+                  <p class="hint">Installation runs in {PLATFORMS[s().platform].name}; it appears here once finished.</p>
+                </Show>
+
+                <div class="plan-controls">
+                  <label class="setting-row">
+                    <span>Access on {PLATFORMS[s().platform].name}</span>
+                    <select class="select" value={s().access ?? ""} onChange={(e) => store.edit(props.game.id,
+                      { kind: "access", source: s().id, value: e.currentTarget.value || null })}>
+                      <Show when={s().access === "library"}><option value="library">Restored from backup</option></Show>
+                      <option value="">{s().owned ? "Owned · synced" : s().installed ? "Installed" : "Clear manual entry"}</option>
+                      <option value="owned">Owned</option>
+                      <option value="subscription">Subscription</option>
+                    </select>
+                  </label>
+                  <label class="setting-row">
+                    <span>Progress</span>
+                    <select class="select" value={props.game.progress ?? ""} onChange={(e) => store.edit(props.game.id, { kind: "progress", value: e.currentTarget.value })}>
+                      <option value="">Unmarked</option>
+                      <option value="playing">Playing</option>
+                      <option value="paused">On hold</option>
+                      <option value="finished">Finished</option>
+                      <option value="dropped">Dropped</option>
+                    </select>
+                  </label>
+                  <label class="toggle">
+                    <input
+                      type="checkbox"
+                      checked={props.game.local_coop}
+                      onChange={(e) => store.edit(props.game.id, { kind: "coop", value: e.currentTarget.checked })}
+                    />
+                    Local co-op
+                  </label>
+                  <div class="action-row">
+                    <button class="btn" onClick={() => store.edit(props.game.id, { kind: "queue", action: props.game.queue_position == null ? "add" : "remove" })}>
+                      {props.game.queue_position == null ? "Add to Play Next" : "Remove from Play Next"}
+                    </button>
+                    <Show when={props.game.queue_position != null}>
+                      <button class="icon-btn-flat" title="Move earlier" onClick={() => store.edit(props.game.id, { kind: "queue", action: "up" })}>
+                        <Icon name="chevronUp" size={15} />
+                      </button>
+                      <button class="icon-btn-flat" title="Move later" onClick={() => store.edit(props.game.id, { kind: "queue", action: "down" })}>
+                        <Icon name="chevronDown" size={15} />
                       </button>
                     </Show>
                   </div>
-                )}
-              </Show>
-              <Show when={!runnable(s()) && s().can_install}>
-                <p class="hint">Installation runs in {PLATFORMS[s().platform].name}; it shows up here when it finishes.</p>
-              </Show>
-
-              <div class="action-row">
-                <button class="btn" onClick={() => setEditingArt(true)}>
-                  Edit artwork
-                </button>
-                <button class="btn" onClick={() => store.act(() => api.setHidden(props.game.id, !props.game.hidden))}>
-                  {props.game.hidden ? "Unhide" : "Hide"}
-                </button>
-                <Show when={s().can_uninstall && s().installed}>
-                  <button class="btn btn-danger" onClick={() => uninstall(s())}>
-                    Uninstall
-                  </button>
-                </Show>
-                <Show when={isManualOnly()}>
-                  <button class="btn btn-danger" onClick={removeManual}>
-                    Remove
-                  </button>
-                </Show>
-              </div>
-
-              <dl class="facts facts-rows">
-                <dt>Source</dt>
-                <dd>
-                  {PLATFORMS[s().platform].name}
-                  <Show when={s().subtitle}> · {s().subtitle}</Show>
-                </dd>
-                <dt>Last played</dt>
-                <dd>{relativeTime(s().last_played)}</dd>
-                <Show when={s().playtime_secs}>
-                  <dt>Playtime</dt>
-                  <dd>
-                    {duration(s().playtime_secs)}
+                </div>
+                <div class="detail-metrics">
+                  <div class="detail-metric">
+                    <span class="detail-metric-label">Playtime</span>
+                    <span class="detail-metric-value">{s().playtime_secs ? duration(s().playtime_secs) : "—"}</span>
                     <Show when={s().reported_secs != null && (s().playtime_secs ?? 0) > (s().reported_secs ?? 0)}>
-                      <small class="muted playtime-split">
-                        {duration(s().reported_secs)} from {PLATFORMS[s().platform].name} +{" "}
-                        {duration((s().playtime_secs ?? 0) - (s().reported_secs ?? 0))} tracked since
+                      <small>
+                        {duration(s().reported_secs)} + {duration((s().playtime_secs ?? 0) - (s().reported_secs ?? 0))} tracked
                       </small>
                     </Show>
-                    <Show when={s().reported_secs != null && s().playtime_secs === s().reported_secs}>
-                      <small class="muted"> (reported by {PLATFORMS[s().platform].name})</small>
+                  </div>
+                  <div class="detail-metric">
+                    <span class="detail-metric-label">Last played</span>
+                    <span class="detail-metric-value">{relativeTime(s().last_played)}</span>
+                    <Show when={s().sessions > 0}>
+                      <small>
+                        {s().sessions} session{s().sessions === 1 ? "" : "s"} tracked
+                      </small>
                     </Show>
-                  </dd>
-                </Show>
-                <Show when={s().sessions > 0}>
-                  <dt>Sessions</dt>
-                  <dd>
-                    {s().sessions} tracked · {duration(s().tracked_secs)}
-                  </dd>
-                </Show>
+                  </div>
+                </div>
+
                 <Show when={s().install_dir}>
-                  <dt>Location</dt>
-                  <dd class="path">{s().install_dir}</dd>
-                </Show>
-              </dl>
-
-              <details class="launch-opts" open={store.collections().some((c) => props.game.collections.includes(c.id))}>
-                <summary>Collections</summary>
-                <Show
-                  when={store.collections().length > 0}
-                  fallback={<p class="hint">Create collections with the + in the Library tabs.</p>}
-                >
-                  <div class="check-list">
-                    <For each={store.collections()}>
-                      {(c) => (
-                        <label class="toggle">
-                          <input
-                            type="checkbox"
-                            checked={props.game.collections.includes(c.id)}
-                            onChange={(e) => toggleCollection(c.id, e.currentTarget.checked)}
-                          />
-                          {c.name}
-                        </label>
-                      )}
-                    </For>
+                  <div class="detail-path" title={s().install_dir!}>
+                    <span class="detail-metric-label">Install location</span>
+                    <span class="path">{s().install_dir}</span>
                   </div>
                 </Show>
-              </details>
 
-              <SavesSection game={props.game} />
+                <details class="launch-opts" open={store.collections().some((c) => props.game.collections.includes(c.id))}>
+                  <summary>Collections</summary>
+                  <Show
+                    when={store.collections().length > 0}
+                    fallback={<p class="hint">Create collections with the + button in Library tabs.</p>}
+                  >
+                    <div class="check-list">
+                      <For each={store.collections()}>
+                        {(c) => (
+                          <label class="toggle">
+                            <input
+                              type="checkbox"
+                              checked={props.game.collections.includes(c.id)}
+                              onChange={(e) => toggleCollection(c.id, e.currentTarget.checked)}
+                            />
+                            {c.name}
+                          </label>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </details>
 
-              <Show when={store.settings()["discord:enabled"] === true}>
-                <label class="toggle">
-                  <input
-                    type="checkbox"
-                    checked={props.game.presence_hidden}
-                    onChange={(e) => store.act(() => api.setPresenceHidden(props.game.id, e.currentTarget.checked))}
-                  />
-                  Never show this game in Discord
-                </label>
-              </Show>
+                <SavesSection game={props.game} />
 
-              <details class="launch-opts">
-                <summary>Grouping</summary>
-                <p class="hint">
-                  Copies of the same game on different platforms are grouped automatically. If a duplicate was missed,
-                  merge it here; if two different games were grouped, split them above.
-                </p>
-                <Show
-                  when={merging()}
-                  fallback={
-                    <button class="btn" onClick={() => setMerging(true)}>
-                      Merge with another entry…
-                    </button>
-                  }
-                >
-                  <MergePicker game={props.game} onDone={() => setMerging(false)} />
-                </Show>
-              </details>
-
-              <details class="launch-opts" open={!!s().exe_override || s().extra_args.length > 0}>
-                <summary>Launch options</summary>
-                <label>
-                  <span>Executable override</span>
-                  <div class="input-row">
+                <Show when={store.settings()["discord:enabled"] === true}>
+                  <label class="toggle">
                     <input
-                      value={exe()}
-                      onInput={(e) => setExe(e.currentTarget.value)}
-                      placeholder={`Use ${PLATFORMS[s().platform].name}'s launch (default)`}
-                      spellcheck={false}
+                      type="checkbox"
+                      checked={props.game.presence_hidden}
+                      onChange={(e) => store.act(() => api.setPresenceHidden(props.game.id, e.currentTarget.checked))}
                     />
-                    <button class="btn" onClick={browseExe}>
-                      Browse
-                    </button>
-                  </div>
-                </label>
-                <label>
-                  <span>Extra arguments</span>
-                  <input
-                    value={args()}
-                    disabled={!argsEnabled()}
-                    onInput={(e) => setArgs(e.currentTarget.value)}
-                    placeholder={argsEnabled() ? "-novid -high" : "Not supported by this launch method"}
-                    spellcheck={false}
-                  />
-                </label>
-                <Show when={s().exe_override || exe()}>
-                  <p class="hint">
-                    An executable override starts the game directly, bypassing {PLATFORMS[s().platform].name}. Games that
-                    need their store's DRM or anti-cheat may refuse to start this way.
-                  </p>
+                    Hide from Discord activity
+                  </label>
                 </Show>
-                <div class="action-row">
-                  <button
-                    class="btn btn-primary"
-                    disabled={!dirty()}
-                    onClick={() =>
-                      store.act(
-                        () => api.setOverrides(s().id, argsEnabled() ? splitArgs(args()) : [], exe().trim() || null),
-                        "Launch options saved",
-                      )
+
+                <details class="launch-opts">
+                  <summary>Grouping</summary>
+                  <p class="hint">
+                    Copies of the same game across launchers are grouped automatically. Merge a missed duplicate below, or
+                    split grouped entries above.
+                  </p>
+                  <Show
+                    when={merging()}
+                    fallback={
+                      <button class="btn" onClick={() => setMerging(true)}>
+                        Merge with another entry…
+                      </button>
                     }
                   >
-                    Save
-                  </button>
-                  <button
-                    class="btn"
-                    disabled={!s().exe_override && s().extra_args.length === 0}
-                    onClick={() => store.act(() => api.setOverrides(s().id, [], null), "Launch options reset")}
-                  >
-                    Reset
-                  </button>
-                </div>
-              </details>
-            </>
-          )}
-        </Show>
-      </div>
+                    <MergePicker game={props.game} onDone={() => setMerging(false)} />
+                  </Show>
+                </details>
+
+                <details class="launch-opts" open={!!s().exe_override || s().extra_args.length > 0}>
+                  <summary>Launch options</summary>
+                  <label>
+                    <span>Executable override</span>
+                    <div class="input-row">
+                      <input
+                        value={exe()}
+                        onInput={(e) => setExe(e.currentTarget.value)}
+                        placeholder={`Use ${PLATFORMS[s().platform].name}'s launch (default)`}
+                        spellcheck={false}
+                      />
+                      <button class="btn" onClick={browseExe}>
+                        Browse
+                      </button>
+                    </div>
+                  </label>
+                  <label>
+                    <span>Extra arguments</span>
+                    <input
+                      value={args()}
+                      disabled={!argsEnabled()}
+                      onInput={(e) => setArgs(e.currentTarget.value)}
+                      placeholder={argsEnabled() ? "-novid -high" : "Not supported by this launch method"}
+                      spellcheck={false}
+                    />
+                  </label>
+                  <Show when={s().exe_override || exe()}>
+                    <p class="hint">
+                      Starts the executable directly, bypassing {PLATFORMS[s().platform].name}. Games requiring store DRM or
+                      anti-cheat may refuse to launch.
+                    </p>
+                  </Show>
+                  <div class="action-row">
+                    <button
+                      class="btn btn-primary"
+                      disabled={!dirty()}
+                      onClick={() =>
+                        store.act(
+                          () => api.setOverrides(s().id, argsEnabled() ? splitArgs(args()) : [], exe().trim() || null),
+                          "Launch options saved",
+                        )
+                      }
+                    >
+                      Save
+                    </button>
+                    <button
+                      class="btn"
+                      disabled={!s().exe_override && s().extra_args.length === 0}
+                      onClick={() => store.act(() => api.setOverrides(s().id, [], null), "Launch options reset")}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </details>
+              </>
+            )}
+          </Show>
+        </div>
       </div>
 
       <Show when={source()}>
-        {(s) => (
-          <footer class="detail-foot">
-            <button
-              class="btn btn-primary btn-lg play-btn"
-              classList={{ install: !runnable(s()) && s().can_install }}
-              disabled={!actionable(s())}
-              onClick={() => void store.launch(s().id)}
-            >
-              {launchLabel(s()) === "Play" ? "Launch" : launchLabel(s())}
-            </button>
-            <button
-              class="square-btn"
-              classList={{ fav: props.game.favorite }}
-              title={props.game.favorite ? "Remove from favorites" : "Add to favorites"}
-              onClick={() => store.act(() => api.setFavorite(props.game.id, !props.game.favorite))}
-            >
-              <Icon name="star" solid={props.game.favorite} />
-            </button>
-            <button
-              class="square-btn"
-              title="Open install folder"
-              disabled={!s().install_dir}
-              onClick={() => store.act(() => api.openFolder(s().id))}
-            >
-              <Icon name="folder" />
-            </button>
-          </footer>
-        )}
+        {(s) => {
+          const label = () => (launchLabel(s()) === "Play" ? "Launch" : launchLabel(s()));
+          return (
+            <footer class="detail-foot">
+              <button
+                class="play-btn"
+                classList={{ install: !runnable(s()) && s().can_install }}
+                disabled={!actionable(s())}
+                onClick={() => void store.launch(s().id)}
+              >
+                <Show when={runnable(s())}>
+                  <Icon name="play" size={15} solid />
+                </Show>
+                {label()}
+              </button>
+              <button
+                class="square-btn"
+                classList={{ fav: props.game.favorite }}
+                title={props.game.favorite ? "Remove from favorites" : "Add to favorites"}
+                onClick={() => store.act(() => api.setFavorite(props.game.id, !props.game.favorite))}
+              >
+                <Icon name="star" size={16} solid={props.game.favorite} />
+              </button>
+              <button
+                class="square-btn"
+                title="Open install folder"
+                disabled={!s().install_dir}
+                onClick={() => store.act(() => api.openFolder(s().id))}
+              >
+                <Icon name="folder" size={16} />
+              </button>
+            </footer>
+          );
+        }}
       </Show>
       <Show when={editingArt()}>
         <Portal>

@@ -1,9 +1,13 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  ArtCandidate,
   ArtKind,
   StoreFeed,
   StoreLink,
+  DiscoverPage,
+  DiscoverQuery,
+  Recommendations,
   AccountSyncReport,
   AccountView,
   BackendView,
@@ -23,6 +27,7 @@ import type {
   SessionView,
   Stats,
   GameView,
+  GameEdit,
   LinkRequest,
   LocalSteamAccount,
   PlatformId,
@@ -35,6 +40,16 @@ import type {
 
 // Typed wrappers around the Tauri commands in app/src-tauri/src/commands.rs.
 export const api = {
+  editGame: (id: number, edit: GameEdit) => invoke<void>("game_edit", { id, edit }),
+  importTitles: (platform: PlatformId, titles: string, subscription: boolean) =>
+    invoke<number>("import_titles", { platform, titles, subscription }),
+  retryAccount: (id: number) => invoke<void>("retry_account", { id }),
+  storage: () => invoke<{ sizes: Record<number, number>; drives: Record<string, [number, number]> }>("storage_report"),
+  startup: (mode?: string) => invoke<string>("startup_mode", { mode }),
+  shortcut: (key: string) => invoke<void>("shortcut_set", { key }),
+  takeQuick: () => invoke<boolean>("take_quick"),
+  backupLibrary: (path: string) => invoke<number>("library_backup", { path }),
+  restoreLibrary: (path: string) => invoke<number>("library_restore", { path }),
   platforms: () => invoke<PlatformInfo[]>("platforms"),
   /** Icons extracted from the installed launchers themselves (nothing bundled). */
   platformIcons: () => invoke<{ platform: PlatformId; path: string; version: number }[]>("platform_icons"),
@@ -43,9 +58,17 @@ export const api = {
   search: (query: string) => invoke<number[]>("library_search", { query }),
   setArt: (gameId: number, kind: ArtKind, path: string) =>
     invoke<[number, number]>("game_art_set", { gameId, kind, path }),
+  setArtUrl: (gameId: number, kind: ArtKind, url: string) =>
+    invoke<[number, number]>("game_art_set_url", { gameId, kind, url }),
+  searchArt: (gameId: number, kind: ArtKind, query?: string) =>
+    invoke<ArtCandidate[]>("game_art_search", { gameId, kind, query: query ?? null }),
+  refreshGameArt: (gameId: number) => invoke<number>("game_art_refresh", { gameId }),
+  refreshAllArt: () => invoke<number>("artwork_refresh_all"),
   resetArt: (gameId: number, kind: ArtKind) => invoke<void>("game_art_reset", { gameId, kind }),
   storeFeed: (force: boolean) => invoke<StoreFeed>("store_feed", { force }),
   storeOpen: (link: StoreLink, browser: boolean) => invoke<void>("store_open", { link, browser }),
+  storeDiscover: (query: DiscoverQuery) => invoke<DiscoverPage>("store_discover", { query }),
+  storeRecommendations: (force: boolean) => invoke<Recommendations>("store_recommendations", { force }),
   setFavorite: (gameId: number, value: boolean) => invoke<void>("game_set_favorite", { gameId, value }),
   setHidden: (gameId: number, value: boolean) => invoke<void>("game_set_hidden", { gameId, value }),
   addManual: (title: string, exe: string, args: string[]) => invoke<number>("game_add_manual", { title, exe, args }),
@@ -53,8 +76,8 @@ export const api = {
   merge: (into: number, from: number) => invoke<void>("game_merge", { into, from }),
   split: (sourceId: number) => invoke<number>("source_split", { sourceId }),
   /** Returns a save conflict instead of launching when the user has to choose. */
-  launch: (sourceId: number, choice: SaveChoice | null = null) =>
-    invoke<SaveConflict | null>("source_launch", { sourceId, choice }),
+  launch: (sourceId: number, choice: SaveChoice | null = null, keepWindow = false) =>
+    invoke<SaveConflict | null>("source_launch", { sourceId, choice, keepWindow }),
   uninstall: (sourceId: number) => invoke<void>("source_uninstall", { sourceId }),
   update: (sourceId: number) => invoke<void>("source_update", { sourceId }),
   openFolder: (sourceId: number) => invoke<void>("source_open_folder", { sourceId }),
@@ -123,6 +146,7 @@ export const api = {
 };
 
 export const events = {
+  quick: (h: () => void) => listen("launcher://quick", h),
   storeUpdated: (h: () => void) => listen("store://updated", () => h()),
   scanFinished: (h: (r: PlatformScan[]) => void) => listen<PlatformScan[]>("library://scan-finished", (e) => h(e.payload)),
   accountsSynced: (h: (r: AccountSyncReport[]) => void) =>

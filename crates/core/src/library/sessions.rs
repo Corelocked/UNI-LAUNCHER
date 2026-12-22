@@ -55,7 +55,7 @@ impl Library {
         self.with_db(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, platform, install_dir, launch_json, exe_override, process_json
-                 FROM game_sources WHERE installed = 1 OR platform = 'manual'",
+                 FROM game_sources WHERE installed = 1 OR platform = 'manual' OR exe_override IS NOT NULL",
             )?;
             let mut rows = stmt.query([])?;
             let mut out = Vec::new();

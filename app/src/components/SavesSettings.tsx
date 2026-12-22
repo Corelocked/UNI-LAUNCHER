@@ -1,4 +1,5 @@
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
+import { ask } from "../dialogs";
 import { For, Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { api, events } from "../api";
 import { relativeTime } from "../format";
@@ -49,17 +50,22 @@ export function SavesTab() {
   return (
     <div class="settings-stack">
       <section class="settings-card">
-        <h4>Save backups</h4>
+        <header>
+          <div>
+            <h4>Save backups</h4>
+            <small class="muted">Back up automatically after playing and sync before launching</small>
+          </div>
+          <label class="toggle header-toggle">
+            <input type="checkbox" checked={get("saves:auto", true)} onChange={(e) => set("saves:auto", e.currentTarget.checked)} />
+            Enabled
+          </label>
+        </header>
         <p class="hint">
           Game saves are copied into compressed, checksummed snapshots: always on this PC (for rolling back), and to the
           locations below to move them between PCs. Before a game starts, a newer save from another PC is fetched; if
           both changed, you choose.
         </p>
-        <label class="toggle">
-          <input type="checkbox" checked={get("saves:auto", true)} onChange={(e) => set("saves:auto", e.currentTarget.checked)} />
-          Back up automatically after playing, and sync before launching
-        </label>
-        <label>
+        <label class="setting-row">
           <span>Backups kept per game in each location</span>
           <select class="select" value={String(get("saves:keep", 10))} onChange={(e) => set("saves:keep", Number(e.currentTarget.value))}>
             <For each={[3, 5, 10, 20, 50]}>{(n) => <option value={String(n)}>{n}</option>}</For>

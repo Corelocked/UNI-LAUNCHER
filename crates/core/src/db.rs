@@ -179,6 +179,25 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE game_sources ADD COLUMN update_json TEXT;
     "#,
+    // 8: personal library, source preferences and local installation history.
+    r#"
+    ALTER TABLE games ADD COLUMN preferred_source INTEGER REFERENCES game_sources(id) ON DELETE SET NULL;
+    ALTER TABLE games ADD COLUMN progress TEXT NOT NULL DEFAULT '';
+    ALTER TABLE games ADD COLUMN finished_at INTEGER;
+    ALTER TABLE games ADD COLUMN queue_position INTEGER;
+    ALTER TABLE games ADD COLUMN local_coop INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE game_sources ADD COLUMN access TEXT;
+    UPDATE game_sources SET platform_game_id = 'manual:' || lower(hex(randomblob(16))) WHERE platform='manual';
+    ALTER TABLE game_sources ADD COLUMN installed_at INTEGER;
+    CREATE TRIGGER first_install AFTER INSERT ON game_sources WHEN NEW.installed = 1
+    BEGIN
+        UPDATE game_sources SET installed_at = NEW.last_seen WHERE id = NEW.id;
+    END;
+    CREATE TRIGGER reinstall AFTER UPDATE OF installed ON game_sources WHEN OLD.installed = 0 AND NEW.installed = 1
+    BEGIN
+        UPDATE game_sources SET installed_at = NEW.last_seen WHERE id = NEW.id;
+    END;
+    "#,
 ];
 
 pub fn migrations() -> Migrations<'static> {

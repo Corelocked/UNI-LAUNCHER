@@ -1,9 +1,8 @@
 //! Artwork pipeline.
 //!
 //! Takes jobs from the library's queue, resolves each origin in order
-//! (local file → direct URL → Steam store assets → SteamGridDB), then
-//! downsizes and re-encodes to lossy WebP in the app cache. Thumbnails are
-//! sized for the UI (covers ~400 px wide), so a 1,000-game grid stays light.
+//! (local file / Steam 2× store assets → free Steam catalog match → SteamGridDB),
+//! then downsizes with Lanczos3 and encodes to high-quality WebP in the app cache.
 //!
 //! Network use is bounded: at most `CONCURRENCY` downloads at once, Steam
 //! asset lookups are batched 100 apps per request, failures back off.
@@ -13,6 +12,19 @@ mod process;
 mod sources;
 
 pub use process::{MAX_CUSTOM_BYTES, encode_background, encode_custom, thumb_path};
+
+use serde::Serialize;
+
+/// A candidate artwork returned by interactive online search (Steam / SteamGridDB).
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtCandidate {
+    pub url: String,
+    pub thumb: String,
+    pub source: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub label: Option<String>,
+}
 
 /// Public cover-art URL for a Steam app (one Store API request), used by
 /// Discord presence when no cached image recorded its origin.
@@ -24,6 +36,22 @@ pub async fn steam_cover_url(http: &reqwest::Client, appid: u32) -> Option<Strin
             None
         }
     }
+}
+
+/// Search official Steam assets + SteamGridDB (when a key is set) for a game slot.
+pub async fn search_artwork(
+    http: &reqwest::Client,
+    sgdb_key: Option<&str>,
+    title: &str,
+    steam_appid: Option<u32>,
+    kind: ArtKind,
+) -> std::result::Result<Vec<ArtCandidate>, String> {
+    sources::search_candidates(http, sgdb_key, title, steam_appid, kind).await
+}
+
+/// Download a remote https image URL (for URL paste or interactive artwork selection).
+pub async fn download_image(http: &reqwest::Client, url: &str) -> std::result::Result<Vec<u8>, String> {
+    sources::download_image(http, url).await
 }
 
 use std::collections::HashMap;
@@ -48,6 +76,8 @@ pub(crate) struct RunCtx {
     pub http: reqwest::Client,
     pub sgdb_key: Option<String>,
     pub steam_assets: std::sync::RwLock<HashMap<u32, sources::SteamAssets>>,
+    /// Normalized game title → Steam appid (free catalog lookup); `None` = not found.
+    pub steam_title_ids: Mutex<HashMap<String, Option<u32>>>,
     /// SteamGridDB game ids by lookup key; `None` = not found.
     pub sgdb_ids: Mutex<HashMap<String, Option<u64>>>,
     pub mc: minecraft::McCache,
@@ -79,6 +109,7 @@ impl ArtworkWorker {
             http: self.http.clone(),
             sgdb_key,
             steam_assets: Default::default(),
+            steam_title_ids: Mutex::new(HashMap::new()),
             sgdb_ids: Mutex::new(HashMap::new()),
             mc: Default::default(),
         });

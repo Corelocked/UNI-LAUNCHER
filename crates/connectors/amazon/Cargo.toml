@@ -1,0 +1,11 @@
+[package]
+name = "ugl-amazon"
+description = "Amazon Games connector: installed games from the app's local database, launch via amazon-games://"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+rusqlite.workspace = true

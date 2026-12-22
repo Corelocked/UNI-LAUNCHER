@@ -18,6 +18,11 @@ pub struct GameView {
     pub title: String,
     /// Normalized title for A–Z ordering (no leading "The", no symbols).
     pub sort_title: String,
+    pub preferred_source: Option<i64>,
+    pub progress: String,
+    pub finished_at: Option<i64>,
+    pub queue_position: Option<i64>,
+    pub local_coop: bool,
     pub favorite: bool,
     pub hidden: bool,
     /// Never shown in Discord Rich Presence.
@@ -47,10 +52,14 @@ pub struct CustomArt {
 pub struct SourceView {
     pub id: i64,
     pub platform: PlatformId,
+    /// The platform's own id (Steam appid, Epic AppName, ...).
+    pub platform_game_id: String,
     pub title: String,
     pub subtitle: Option<String>,
     pub installed: bool,
     pub owned: bool,
+    pub access: Option<String>,
+    pub installed_at: Option<i64>,
     pub install_dir: Option<String>,
     pub can_install: bool,
     pub can_uninstall: bool,
@@ -93,12 +102,16 @@ impl Library {
     pub async fn recent(&self, limit: usize) -> Result<Vec<(i64, String)>> {
         self.with_db(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, title FROM (
-                    SELECT s.id, g.title, MAX(COALESCE(s.last_played, 0), COALESCE(s.launched_at, 0),
-                        COALESCE((SELECT MAX(ended_at) FROM sessions WHERE source_id = s.id), 0)) AS played
+                "WITH copies AS (
+                    SELECT s.id, g.title, g.id AS game_id,
+                        ROW_NUMBER() OVER (PARTITION BY g.id ORDER BY s.installed DESC, (s.id IS g.preferred_source) DESC, s.id) AS priority,
+                        MAX(COALESCE(s.last_played, 0), COALESCE(s.launched_at, 0),
+                          COALESCE((SELECT MAX(ended_at) FROM sessions WHERE source_id = s.id), 0)) AS played
                     FROM game_sources s JOIN games g ON g.id = s.game_id
-                    WHERE s.installed = 1 AND g.hidden = 0)
-                 WHERE played > 0 ORDER BY played DESC LIMIT ?1",
+                    WHERE (s.installed = 1 OR s.exe_override IS NOT NULL) AND g.hidden = 0 AND
+                          (s.installed = 1 OR s.owned = 1 OR s.platform = 'manual' OR s.access IS NOT NULL))
+                 SELECT MAX(CASE WHEN priority = 1 THEN id END), title FROM copies
+                 GROUP BY game_id HAVING MAX(played) > 0 ORDER BY MAX(played) DESC LIMIT ?1",
             )?;
             let rows = stmt.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -109,7 +122,7 @@ impl Library {
 
 pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
     let mut games: BTreeMap<i64, GameView> = BTreeMap::new();
-    let mut stmt = conn.prepare("SELECT id, title, sort_title, favorite, hidden, presence_hidden FROM games")?;
+    let mut stmt = conn.prepare("SELECT id, title, sort_title, favorite, hidden, presence_hidden, preferred_source, progress, finished_at, queue_position, local_coop FROM games")?;
     for row in stmt.query_map([], |r| {
         Ok(GameView {
             id: r.get(0)?,
@@ -118,6 +131,11 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
             favorite: r.get(3)?,
             hidden: r.get(4)?,
             presence_hidden: r.get(5)?,
+            preferred_source: r.get(6)?,
+            progress: r.get(7)?,
+            finished_at: r.get(8)?,
+            queue_position: r.get(9)?,
+            local_coop: r.get(10)?,
             installed: false,
             last_played: None,
             playtime_secs: None,
@@ -146,10 +164,11 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
     let mut stmt = conn.prepare(
         "SELECT id, game_id, platform, title, subtitle, installed, owned, install_dir, launch_json,
                 uninstall_json IS NOT NULL, install_json IS NOT NULL, extra_args_json, exe_override,
-                last_played, launched_at, playtime_secs, update_json
+                last_played, launched_at, playtime_secs, update_json, platform_game_id, access, installed_at
          FROM game_sources
-         WHERE installed = 1 OR owned = 1 OR platform = 'manual'
-         ORDER BY installed DESC, id",
+         WHERE installed = 1 OR owned = 1 OR platform = 'manual' OR access IS NOT NULL
+         ORDER BY installed DESC, (exe_override IS NOT NULL AND installed = 0) DESC, (id IS (SELECT preferred_source FROM games WHERE games.id = game_sources.game_id)) DESC,
+                  (installed = 0 AND (exe_override IS NOT NULL OR install_json IS NOT NULL)) DESC, id",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
@@ -172,19 +191,24 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
             (reported, extra) => Some(reported.unwrap_or(0) + extra),
         };
         let installed: bool = r.get(5)?;
+        let exe_override: Option<String> = r.get(12)?;
+        let playable = installed || exe_override.is_some();
         let source = SourceView {
             id: source_id,
             platform,
+            platform_game_id: r.get(17)?,
             title: r.get(3)?,
             subtitle: r.get(4)?,
-            installed,
+            installed: playable,
             owned: r.get(6)?,
+            access: r.get(18)?,
+            installed_at: r.get(19)?,
             install_dir: r.get(7)?,
-            can_install: !installed && r.get::<_, bool>(10)?,
+            can_install: !playable && r.get::<_, bool>(10)?,
             can_uninstall: installed && r.get::<_, bool>(9)?,
             accepts_args: launch.accepts_extra_args(),
             extra_args,
-            exe_override: r.get(12)?,
+            exe_override,
             last_played,
             playtime_secs,
             reported_secs,

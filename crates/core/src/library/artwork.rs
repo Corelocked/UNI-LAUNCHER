@@ -159,4 +159,40 @@ impl Library {
         })
         .await
     }
+
+    /// Re-queue all fetched artwork across the library (keeps custom user picks intact).
+    pub async fn art_refresh_all(&self) -> Result<usize> {
+        self.with_db(|conn| Ok(conn.execute("UPDATE artwork SET status = 'pending', attempts = 0", [])?)).await
+    }
+
+    /// Re-queue fetched artwork for one game's sources.
+    pub async fn art_refresh_game(&self, game_id: i64) -> Result<usize> {
+        self.with_db(move |conn| {
+            Ok(conn.execute(
+                "UPDATE artwork SET status = 'pending', attempts = 0
+                 WHERE source_id IN (SELECT id FROM game_sources WHERE game_id = ?1)",
+                [game_id],
+            )?)
+        })
+        .await
+    }
+
+    /// Game title plus its Steam appid (if it has a Steam source), for artwork search.
+    pub async fn game_art_lookup(&self, game_id: i64) -> Result<(String, Option<u32>)> {
+        self.with_db(move |conn| {
+            let title: String = conn
+                .query_row("SELECT title FROM games WHERE id = ?1", [game_id], |r| r.get(0))
+                .optional()?
+                .ok_or_else(|| crate::Error::NotFound(format!("game {game_id}")))?;
+            let steam_appid: Option<String> = conn
+                .query_row(
+                    "SELECT platform_game_id FROM game_sources WHERE game_id = ?1 AND platform = 'steam' LIMIT 1",
+                    [game_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok((title, steam_appid.and_then(|s| s.parse::<u32>().ok())))
+        })
+        .await
+    }
 }

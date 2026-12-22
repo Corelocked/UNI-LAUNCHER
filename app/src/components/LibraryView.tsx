@@ -6,9 +6,9 @@ import { GameCard, Tile } from "./GameCard";
 import { GameList } from "./GameList";
 import { VirtualGrid } from "./VirtualGrid";
 
-const GRID_MIN: Record<Density, number> = { compact: 128, comfortable: 168, spacious: 220 };
-const HERO_MIN: Record<Density, number> = { compact: 190, comfortable: 230, spacious: 300 };
-const GAP: Record<Density, number> = { compact: 12, comfortable: 18, spacious: 24 };
+const GRID_MIN: Record<Density, number> = { compact: 132, comfortable: 168, spacious: 216 };
+const HERO_MIN: Record<Density, number> = { compact: 204, comfortable: 248, spacious: 312 };
+const GAP: Record<Density, number> = { compact: 12, comfortable: 16, spacious: 22 };
 
 /** Renders the visible games in the active view's layout (grid / list / hero). */
 export function LibraryView(props: { onPlay: (g: GameView) => void }) {
@@ -32,7 +32,7 @@ export function LibraryView(props: { onPlay: (g: GameView) => void }) {
         <VirtualGrid
           items={store.visible()}
           minWidth={HERO_MIN[density()]}
-          ratio={10 / 19}
+          ratio={9 / 16}
           metaHeight={0}
           gap={GAP[density()]}
           resetKey={resetKey()}

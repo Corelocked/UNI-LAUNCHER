@@ -9,7 +9,7 @@
 //! Known gap: older pure-UWP games without a GDK manifest are not detected.
 
 use ugl_core::connector::{Capabilities, ClientApp, Discovery, LaunchGranularity, PlatformConnector, Support};
-use ugl_core::{PlatformId, Result};
+use ugl_core::{ArtHints, ArtRef, PlatformId, Result};
 
 /// Package families owned by other connectors (Minecraft has its own connector).
 pub const EXCLUDED_FAMILIES: &[&str] = &[
@@ -108,7 +108,8 @@ mod imp {
         let title = entry.DisplayInfo().and_then(|d| d.DisplayName()).map(|s| s.to_string_lossy()).ok();
         let title = title.filter(|t| !t.is_empty()).unwrap_or(package.DisplayName()?.to_string_lossy());
 
-        let mut game = DiscoveredGame::new(family, title, LaunchSpec::PackagedApp { aumid });
+        let mut game = DiscoveredGame::new(family, title.clone(), LaunchSpec::PackagedApp { aumid });
+        game.art = super::xbox_art(&install, &title);
         game.install_dir = Some(install);
         Ok(Some(game))
     }
@@ -138,6 +139,46 @@ mod imp {
     fn win_err(e: windows::core::Error) -> Error {
         Error::Task(format!("Windows package API: {e}"))
     }
+}
+
+/// Extract local artwork referenced by `MicrosoftGame.config` (`SplashScreenImage`,
+/// `Square480x480Logo`, `StoreLogo`) as offline fallback after Steam catalog matching.
+fn xbox_art(install: &std::path::Path, title: &str) -> ArtHints {
+    let mut hints = ArtHints::default();
+    let steam_search = ArtRef::SteamTitleSearch { title: title.to_string() };
+    hints.cover.push(steam_search.clone());
+    hints.hero.push(steam_search.clone());
+    hints.logo.push(steam_search);
+
+    let Ok(xml) = std::fs::read_to_string(install.join("MicrosoftGame.config")) else {
+        return hints;
+    };
+    let resolve = |attr: &str| {
+        xml_attr(&xml, attr)
+            .map(|rel| install.join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR)))
+            .filter(|p| p.is_file())
+            .map(|path| ArtRef::File { path })
+    };
+    if let Some(splash) = resolve("SplashScreenImage") {
+        hints.hero.push(splash);
+    }
+    for attr in ["Square480x480Logo", "StoreLogo", "Square150x150Logo"] {
+        if let Some(img) = resolve(attr) {
+            hints.cover.push(img.clone());
+            if hints.hero.len() == 1 {
+                hints.hero.push(img);
+            }
+        }
+    }
+    hints
+}
+
+fn xml_attr<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=\"");
+    let start = xml.find(&needle)? + needle.len();
+    let end = xml[start..].find('"')?;
+    let val = xml[start..start + end].trim();
+    (!val.is_empty()).then_some(val)
 }
 
 #[cfg(not(windows))]

@@ -14,6 +14,7 @@
 //! Images are downloaded and re-encoded here so the webview never contacts
 //! the stores' CDNs directly.
 
+mod discover;
 mod epic;
 mod images;
 mod steam;
@@ -21,7 +22,8 @@ mod steam;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub use images::cache_images;
+pub use discover::{DiscoverPage, DiscoverQuery, DiscoverSort, PriceFilter, Recommendations, Seed};
+pub use images::{cache_images, cache_item_images, prune_images};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -100,6 +102,12 @@ pub struct Price {
     #[serde(rename = "final")]
     pub final_: i64,
     pub discount_percent: u8,
+    /// The store's own formatting (e.g. "$38.99"), when it gives no currency
+    /// code (Steam's store-browse API). The UI prefers these when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatted_final: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formatted_original: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +126,29 @@ pub struct StoreItem {
     pub free_until: Option<i64>,
     /// When a (non-free) discount ends.
     pub discount_until: Option<i64>,
+    /// Extra facts shown when browsing (search, genres, recommendations).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<ItemDetails>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemDetails {
+    pub description: Option<String>,
+    /// Top user tags, most voted first ("RPG", "Story Rich", ...).
+    pub tags: Vec<String>,
+    pub review: Option<Review>,
+    /// Release date (unix seconds).
+    pub released: Option<i64>,
+    pub coming_soon: bool,
+    pub free_to_play: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    pub percent_positive: u8,
+    pub count: u64,
+    /// Steam's wording, e.g. "Very Positive".
+    pub label: String,
 }
 
 impl StoreItem {
@@ -152,6 +183,8 @@ pub struct StoreFeed {
 
 pub struct StoreClient {
     http: reqwest::Client,
+    /// Steam tag names by id, loaded on first use.
+    tags: tokio::sync::OnceCell<std::collections::HashMap<u32, String>>,
 }
 
 impl Default for StoreClient {
@@ -167,7 +200,7 @@ impl StoreClient {
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .expect("reqwest client");
-        Self { http }
+        Self { http, tags: tokio::sync::OnceCell::new() }
     }
 
     /// Fetch everything. A failing source is reported in `errors`; the rest
@@ -176,9 +209,7 @@ impl StoreClient {
     /// availability; without it the stores guess from the IP (inconsistently).
     pub async fn fetch(&self, include_epic: bool, country: Option<&str>, now: i64) -> StoreFeed {
         let mut feed = StoreFeed { fetched_at: now, epic_included: include_epic, ..Default::default() };
-        let cc = country
-            .filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic()))
-            .map(str::to_ascii_uppercase);
+        let cc = clean_country(country);
         feed.country = cc.clone();
         let cc = cc.as_deref();
 
@@ -223,9 +254,53 @@ impl StoreClient {
         feed
     }
 
+    async fn tag_names(&self) -> std::collections::HashMap<u32, String> {
+        match self.tags.get_or_try_init(|| discover::tag_names(&self.http)).await {
+            Ok(names) => names.clone(),
+            Err(e) => {
+                // Not cached, so the next call retries; items just show no tags.
+                tracing::debug!("steam tag list: {e}");
+                Default::default()
+            }
+        }
+    }
+
+    /// Search or browse the Steam store (games only).
+    pub async fn discover(&self, query: &DiscoverQuery, country: Option<&str>) -> Result<DiscoverPage, String> {
+        let cc = clean_country(country);
+        let names = self.tag_names().await;
+        discover::search(&self.http, &names, query, cc.as_deref()).await
+    }
+
+    /// The Steam app id of a game sold elsewhere, by exact title.
+    pub async fn find_steam_appid(&self, title: &str) -> Result<Option<u32>, String> {
+        discover::find_appid(&self.http, title).await
+    }
+
+    /// Games like the ones in `seeds`, skipping `exclude`d app ids (already owned).
+    pub async fn recommend(
+        &self,
+        seeds: &[Seed],
+        exclude: &std::collections::HashSet<u32>,
+        country: Option<&str>,
+    ) -> Result<Recommendations, String> {
+        let cc = clean_country(country);
+        let names = self.tag_names().await;
+        discover::recommend(&self.http, &names, seeds, exclude, cc.as_deref()).await
+    }
+
+    pub async fn wishlist(&self, ids: &[u32], country: Option<&str>) -> Result<Vec<StoreItem>, String> {
+        discover::details(&self.http, &Default::default(), ids, clean_country(country).as_deref(), 0).await
+    }
+
     pub fn http(&self) -> &reqwest::Client {
         &self.http
     }
+}
+
+/// A two-letter region code, uppercased; anything else is dropped.
+fn clean_country(country: Option<&str>) -> Option<String> {
+    country.filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_alphabetic())).map(str::to_ascii_uppercase)
 }
 
 /// Read a feed saved by [`save_feed`].
@@ -258,6 +333,42 @@ mod tests {
             assert!(StoreLink::EpicProduct { slug: bad.into() }.web_url().is_err(), "{bad}");
         }
         assert_eq!(StoreLink::EpicFreeGames.launcher_url().unwrap(), None);
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn discovers_and_recommends_live() {
+        let client = StoreClient::new();
+        let q = DiscoverQuery { tags: vec![122], sort: DiscoverSort::TopSellers, ..Default::default() };
+        let page = client.discover(&q, Some("us")).await.unwrap();
+        for i in &page.items {
+            let d = i.details.as_ref().unwrap();
+            println!(
+                "{} {:?} {:?} {:?}",
+                i.title,
+                i.price.as_ref().and_then(|p| p.formatted_final.clone()),
+                d.tags,
+                d.review
+            );
+        }
+        assert!(page.items.len() >= 10 && page.next.is_some());
+        assert!(page.items.iter().all(|i| i.image_url.is_some()));
+
+        let term = client.discover(&DiscoverQuery { term: "hollow knight".into(), ..Default::default() }, None).await;
+        assert_eq!(term.unwrap().items[0].title, "Hollow Knight");
+
+        // Someone who plays Baldur's Gate 3 a lot and Hades a little.
+        let seeds = [
+            Seed { appid: 1086940, title: "Baldur's Gate 3".into(), weight: 10.0 },
+            Seed { appid: 1145360, title: "Hades".into(), weight: 2.0 },
+        ];
+        let recs = client.recommend(&seeds, &[1086940, 1145360].into(), Some("us")).await.unwrap();
+        println!("tags {:?} based on {:?}", recs.tags, recs.based_on);
+        for i in &recs.items {
+            println!("  {}", i.title);
+        }
+        assert!(recs.items.len() >= 10 && !recs.tags.is_empty());
+        assert!(recs.items.iter().all(|i| i.id != "1086940"));
     }
 
     #[tokio::test]

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 impl Library {
     /// Start a source. Not-installed copies run their store's install flow instead.
     pub async fn launch(&self, source_id: i64) -> Result<()> {
-        let spec = self
+        let (spec, record_play) = self
             .with_db(move |conn| {
                 let row = conn
                     .query_row(
@@ -37,14 +37,22 @@ impl Library {
                     (None, true) => serde_json::from_str::<LaunchSpec>(&launch_json)?.with_extra_args(&extra),
                     (None, false) => {
                         let json = install_json.ok_or_else(|| Error::Launch("this copy is not installed".into()))?;
-                        return Ok(serde_json::from_str::<LaunchSpec>(&json)?);
+                        return Ok((serde_json::from_str::<LaunchSpec>(&json)?, false));
                     }
                 };
-                conn.execute("UPDATE game_sources SET launched_at = ?1 WHERE id = ?2", params![unix_now(), source_id])?;
-                Ok(spec)
+                Ok((spec, true))
             })
             .await?;
-        tokio::task::spawn_blocking(move || launch::run(&spec)).await.map_err(|e| Error::Task(e.to_string()))?
+        tokio::task::spawn_blocking(move || launch::run(&spec)).await.map_err(|e| Error::Task(e.to_string()))??;
+        // A failed launch or opening an installer isn't play history.
+        if record_play {
+            self.with_db(move |conn| {
+                conn.execute("UPDATE game_sources SET launched_at = ?1 WHERE id = ?2", params![unix_now(), source_id])?;
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
     }
 
     pub async fn uninstall(&self, source_id: i64) -> Result<()> {

@@ -74,10 +74,13 @@ pub(crate) fn parse_featured(body: &serde_json::Value) -> Vec<Shelf> {
                         original: i.original_price.unwrap_or(0),
                         final_: i.final_price.unwrap_or(0),
                         discount_percent: i.discount_percent,
+                        formatted_final: None,
+                        formatted_original: None,
                     }),
                     free_from: None,
                     free_until: None,
                     discount_until: i.discount_expiration.filter(|_| i.discount_percent > 0),
+                    details: None,
                 })
                 .collect();
             Some(Shelf { id: id.to_string(), title: title.to_string(), items })
@@ -158,10 +161,13 @@ pub(crate) fn parse_free_details(appid: u32, body: &serde_json::Value) -> Option
             original: p.initial,
             final_: 0,
             discount_percent: p.discount_percent,
+            formatted_final: None,
+            formatted_original: None,
         }),
         free_from: None,
         free_until: None,
         discount_until: None,
+        details: None,
     })
 }
 

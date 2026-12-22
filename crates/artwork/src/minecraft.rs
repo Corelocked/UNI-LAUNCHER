@@ -46,8 +46,8 @@ struct Feed {
 pub(crate) struct McCache {
     notes: OnceCell<Option<Vec<Note>>>,
     heroes: Mutex<HashMap<String, Option<String>>>,
-    /// Official page → its `og:image` (see `ArtRef::PageImage`).
-    pub(crate) pages: Mutex<HashMap<String, Option<String>>>,
+    /// Official page → its candidate share images (see `ArtRef::PageImage`).
+    pub(crate) pages: Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// The image URL for a version (`None` = latest release) and art slot.
@@ -195,6 +195,7 @@ mod tests {
             http,
             sgdb_key: None,
             steam_assets: Default::default(),
+            steam_title_ids: Default::default(),
             sgdb_ids: Default::default(),
             mc: Default::default(),
         };

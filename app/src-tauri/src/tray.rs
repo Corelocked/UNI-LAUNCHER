@@ -15,6 +15,10 @@ const TRAY_ID: &str = "main";
 const RECENT_LIMIT: usize = 6;
 
 pub fn show_main(app: &AppHandle) {
+    // Cancel any delayed hide scheduled by a previous launch.
+    if let Some(state) = app.try_state::<AppState>() {
+        state.show_generation.fetch_add(1, Ordering::AcqRel);
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -97,6 +101,7 @@ pub fn set_playing(app: &AppHandle, title: Option<&str>) {
 fn build_menu(app: &AppHandle, recent: &[(i64, String)]) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "open", "Open launcher", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quick", "Quick launch", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     let discord = app.try_state::<AppState>().map(|s| s.activity.discord_state());
     if recent.is_empty() {
@@ -129,6 +134,7 @@ fn build_menu(app: &AppHandle, recent: &[(i64, String)]) -> tauri::Result<Menu<t
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
+        "quick" => crate::desktop::quick(app),
         "stealth" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -151,7 +157,14 @@ fn on_menu(app: &AppHandle, id: &str) {
             if let Some(source_id) = other.strip_prefix("launch:").and_then(|s| s.parse::<i64>().ok()) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = crate::commands::launch_and_maybe_hide(&app, source_id, None).await {
+                    if let Err(e) = crate::commands::launch_and_maybe_hide(
+                        &app,
+                        source_id,
+                        None,
+                        crate::commands::LaunchOrigin::Tray,
+                    )
+                    .await
+                    {
                         tracing::error!("tray launch failed: {e}");
                     }
                 });

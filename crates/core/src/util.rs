@@ -62,9 +62,133 @@ pub fn first_command_token(cmd: &str) -> Option<String> {
     }
 }
 
+/// Split a Windows command line into arguments: whitespace separates, double
+/// quotes group (and are removed). Enough for launcher-written command lines;
+/// backslash escapes are not interpreted.
+pub fn split_command_line(cmd: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut has_token = false;
+    for ch in cmd.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                has_token = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if has_token {
+                    args.push(std::mem::take(&mut current));
+                    has_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                has_token = true;
+            }
+        }
+    }
+    if has_token {
+        args.push(current);
+    }
+    args
+}
+
+/// One program from Windows' installed-apps list
+/// (`...\CurrentVersion\Uninstall\<key>`), which several launchers use to
+/// register the games they install.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UninstallEntry {
+    /// The registry subkey name (often a GUID or a launcher-specific id).
+    pub key: String,
+    pub display_name: Option<String>,
+    pub publisher: Option<String>,
+    pub install_location: Option<std::path::PathBuf>,
+    pub uninstall_string: Option<String>,
+    pub display_icon: Option<String>,
+}
+
+/// Every installed-apps entry, machine-wide (64- and 32-bit views) and per-user.
+#[cfg(windows)]
+pub fn uninstall_entries() -> Vec<UninstallEntry> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    const ROOTS: [(winreg::HKEY, &str); 3] = [
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ];
+    let text = |k: &RegKey, name: &str| {
+        k.get_value::<String, _>(name).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let mut out = Vec::new();
+    for (hive, path) in ROOTS {
+        let Ok(root) = RegKey::predef(hive).open_subkey(path) else { continue };
+        for name in root.enum_keys().flatten() {
+            let Ok(k) = root.open_subkey(&name) else { continue };
+            out.push(UninstallEntry {
+                display_name: text(&k, "DisplayName"),
+                publisher: text(&k, "Publisher"),
+                install_location: text(&k, "InstallLocation").map(|s| std::path::PathBuf::from(s.trim_matches('"'))),
+                uninstall_string: text(&k, "UninstallString"),
+                display_icon: text(&k, "DisplayIcon"),
+                key: name,
+            });
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn uninstall_entries() -> Vec<UninstallEntry> {
+    Vec::new()
+}
+
+/// Open another app's SQLite database without ever writing to it. A plain
+/// read-only open can fail on a WAL database while its app is closed (no
+/// `-shm` file); `immutable=1` then reads the checkpointed file without locks.
+pub fn open_sqlite_read_only(path: &std::path::Path) -> Result<rusqlite::Connection, String> {
+    use rusqlite::{Connection, OpenFlags};
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
+    let plain = Connection::open_with_flags(path, flags).and_then(|c| {
+        c.busy_timeout(std::time::Duration::from_secs(2))?;
+        c.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()))?;
+        Ok(c)
+    });
+    plain.or_else(|first| {
+        tracing::debug!("read-only open of {} failed ({first}), retrying immutable", path.display());
+        Connection::open_with_flags(format!("file:{}?immutable=1", sqlite_uri_path(path)), flags)
+            .map_err(|e| e.to_string())
+    })
+}
+
+fn sqlite_uri_path(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            ' ' => out.push_str("%20"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            '%' => out.push_str("%25"),
+            c => out.push(c),
+        }
+    }
+    if out.as_bytes().get(1) == Some(&b':') { format!("/{out}") } else { out }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_command_lines() {
+        assert_eq!(
+            split_command_line(r#"--lang=enUS --uid=wow --displayname="World of Warcraft" "" x"#),
+            ["--lang=enUS", "--uid=wow", "--displayname=World of Warcraft", "", "x"]
+        );
+        assert!(split_command_line("   ").is_empty());
+    }
 
     #[test]
     fn normalizes_across_store_spellings() {
