@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "oled",
+  "name": "OLED Black",
+  "author": "Built-in",
+  "base": "dark",
+  "colors": {
+    "bg": "#000000",
+    "bg-elev": "#050505",
+    "bg-elev-2": "#0d0d0f",
+    "bg-hover": "#16161a",
+    "border": "#1a1a1f",
+    "text": "#f2f2f5",
+    "text-muted": "#7c7f8c",
+    "accent": "#3ddc97",
+    "accent-text": "#00140b",
+    "danger": "#ff5a5f"
+  },
+  "typography": { "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif", "size": 14 },
+  "shape": { "radius": 8, "card_aspect": "2/3" },
+  "window": { "effect": "none" }
+}

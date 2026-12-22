@@ -1,0 +1,43 @@
+[package]
+name = "ugl-saves"
+description = "Save-game backup: Ludusavi manifest resolver, zstd snapshots, encryption and storage backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+async-trait.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+tokio = { workspace = true, features = ["fs", "time"] }
+tracing.workspace = true
+time.workspace = true
+url.workspace = true
+percent-encoding.workspace = true
+directories.workspace = true
+base64.workspace = true
+zstd.workspace = true
+tar.workspace = true
+glob.workspace = true
+walkdir.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+chacha20poly1305.workspace = true
+argon2.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+quick-xml.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+dav-server = { version = "0.12", default-features = false, features = ["memfs"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# S3 test server (verifies our SigV4 signatures for real)
+s3s = "=0.13.0-alpha.3"
+s3s-fs = "=0.13.0-alpha.3"

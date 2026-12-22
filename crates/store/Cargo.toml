@@ -1,0 +1,22 @@
+[package]
+name = "ugl-store"
+description = "Store browsing for the Unified Game Launcher: free-game promotions and featured lists from Steam and Epic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "sync"] }
+tracing.workspace = true
+image.workspace = true
+webp.workspace = true
+sha1.workspace = true
+time.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

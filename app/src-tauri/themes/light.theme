@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "light",
+  "name": "Light",
+  "author": "Built-in",
+  "base": "light",
+  "colors": {
+    "bg": "#f5f6f8",
+    "bg-elev": "#ffffff",
+    "bg-elev-2": "#eef0f4",
+    "bg-hover": "#e4e7ee",
+    "border": "#dde1e8",
+    "text": "#15171c",
+    "text-muted": "#5d6475",
+    "accent": "#3d5af1",
+    "accent-text": "#ffffff",
+    "danger": "#d93036"
+  },
+  "typography": { "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif", "size": 14 },
+  "shape": { "radius": 10, "card_aspect": "2/3" },
+  "window": { "effect": "none" }
+}

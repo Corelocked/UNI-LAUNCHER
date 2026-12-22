@@ -1,0 +1,24 @@
+[package]
+name = "ugl-tracker"
+description = "Low-overhead game process and playtime tracker with idle (AFK) detection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Raw Win32 only: a ToolHelp snapshot, limited-query process handles, and
+# input idle time. Never PROCESS_VM_READ, never game memory.
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Wdk_System_Threading",
+] }

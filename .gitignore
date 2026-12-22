@@ -1,0 +1,22 @@
+# Build output
+target/
+node_modules/
+app/dist/
+app/src-tauri/gen/
+
+# Local data and previews
+*.sqlite3*
+app/.preview/
+
+# Secrets: never commit signing keys or local env files
+*.key
+*.key.pub
+.env
+.env.*
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

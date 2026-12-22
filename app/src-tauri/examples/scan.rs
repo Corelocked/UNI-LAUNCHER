@@ -1,0 +1,48 @@
+//! Headless discovery check: runs every connector against this machine and
+//! prints what it finds, without touching the app database.
+//!
+//! cargo run -p ugl-app --example scan
+
+use std::sync::Arc;
+use std::time::Instant;
+use ugl_core::PlatformConnector;
+
+fn main() {
+    let connectors: Vec<Arc<dyn PlatformConnector>> = vec![
+        Arc::new(ugl_steam::SteamConnector::default()),
+        Arc::new(ugl_riot::RiotConnector::default()),
+        Arc::new(ugl_epic::EpicConnector::default()),
+        Arc::new(ugl_xbox::XboxConnector),
+        Arc::new(ugl_minecraft::MinecraftConnector::default()),
+        Arc::new(ugl_curseforge::CurseForgeConnector::default()),
+        Arc::new(ugl_oneclient::OneClientConnector::default()),
+    ];
+    let total = Instant::now();
+    for c in connectors {
+        let started = Instant::now();
+        match c.discover_installed() {
+            Ok(d) => {
+                println!(
+                    "\n== {} (client found: {}, {} games, {:?})",
+                    c.id(),
+                    d.client_found,
+                    d.games.len(),
+                    started.elapsed()
+                );
+                for g in &d.games {
+                    println!(
+                        "  {:<42} {:<40} {}",
+                        g.title,
+                        g.subtitle.as_deref().unwrap_or(""),
+                        serde_json::to_string(&g.launch).unwrap()
+                    );
+                }
+                for w in &d.warnings {
+                    println!("  ! {w}");
+                }
+            }
+            Err(e) => println!("\n== {} FAILED: {e}", c.id()),
+        }
+    }
+    println!("\ntotal {:?}", total.elapsed());
+}

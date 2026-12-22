@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Uni Launcher",
+  "version": "0.1.0",
+  "identifier": "dev.ugl.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Uni Launcher",
+        "width": 1320,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 600,
+        "label": "main",
+        "transparent": true,
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "Uni Launcher",
+    "category": "Game",
+    "shortDescription": "One library for Steam, Epic, Riot, Xbox, Minecraft, CurseForge and OneClient games",
+    "longDescription": "Uni Launcher brings your games from Steam, Epic Games, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient into one library, with playtime tracking, Discord Rich Presence, save backups, themes and free-game alerts.",
+    "copyright": "Copyright © 2026 Uni Launcher contributors",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "startMenuFolder": "Uni Launcher",
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU3NTFEMUQxRDJBMjE0NjYKUldSbUZLTFMwZEZSNStLaU1OenZDNUFKYkt4UEtMY3QvbmpRcHhzem5pMGJNcUNHT2lFZHRXSGwK",
+      "endpoints": [
+        "https://github.com/OWNER/REPO/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

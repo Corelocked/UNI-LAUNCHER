@@ -1,0 +1,19 @@
+[package]
+name = "ugl-xbox"
+description = "Xbox / Microsoft Store connector: GDK & packaged game discovery and activation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "ApplicationModel",
+    "ApplicationModel_Core",
+    "Foundation_Collections",
+    "Management_Deployment",
+] }

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "glass",
+  "name": "Glass (Mica)",
+  "author": "Built-in",
+  "base": "dark",
+  "colors": {
+    "bg": "rgba(18, 20, 28, 0.55)",
+    "bg-elev": "rgba(255, 255, 255, 0.04)",
+    "bg-elev-2": "rgba(255, 255, 255, 0.07)",
+    "bg-hover": "rgba(255, 255, 255, 0.11)",
+    "border": "rgba(255, 255, 255, 0.09)",
+    "text": "#f1f3f8",
+    "text-muted": "#a2a9ba",
+    "accent": "#7aa2ff",
+    "accent-text": "#0a1022",
+    "danger": "#ff6b6b"
+  },
+  "typography": { "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif", "size": 14 },
+  "shape": { "radius": 12, "card_aspect": "2/3" },
+  "window": { "effect": "mica" }
+}

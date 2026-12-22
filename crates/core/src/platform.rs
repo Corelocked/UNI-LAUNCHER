@@ -1,0 +1,71 @@
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::str::FromStr;
+
+/// Where a game copy comes from. Stored in SQLite as the `as_str` value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlatformId {
+    Steam,
+    Riot,
+    Epic,
+    Xbox,
+    Minecraft,
+    Curseforge,
+    Oneclient,
+    /// User-added executables that no store knows about.
+    Manual,
+}
+
+impl PlatformId {
+    pub const ALL: [PlatformId; 8] = [
+        Self::Steam,
+        Self::Riot,
+        Self::Epic,
+        Self::Xbox,
+        Self::Minecraft,
+        Self::Curseforge,
+        Self::Oneclient,
+        Self::Manual,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Steam => "steam",
+            Self::Riot => "riot",
+            Self::Epic => "epic",
+            Self::Xbox => "xbox",
+            Self::Minecraft => "minecraft",
+            Self::Curseforge => "curseforge",
+            Self::Oneclient => "oneclient",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Steam => "Steam",
+            Self::Riot => "Riot Games",
+            Self::Epic => "Epic Games",
+            Self::Xbox => "Xbox",
+            Self::Minecraft => "Minecraft",
+            Self::Curseforge => "CurseForge",
+            Self::Oneclient => "OneClient",
+            Self::Manual => "Manual",
+        }
+    }
+}
+
+impl fmt::Display for PlatformId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.display_name())
+    }
+}
+
+impl FromStr for PlatformId {
+    type Err = crate::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::ALL.into_iter().find(|p| p.as_str() == s).ok_or_else(|| crate::Error::parse("platform id", s))
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "ugl-minecraft"
+description = "Minecraft connector: official Java launcher and Bedrock (Minecraft for Windows)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+ugl-oneclient.workspace = true
+ugl-xbox.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true

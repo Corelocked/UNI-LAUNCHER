@@ -1,0 +1,103 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/connectors/steam",
+    "crates/connectors/riot",
+    "crates/connectors/epic",
+    "crates/connectors/xbox",
+    "crates/connectors/minecraft",
+    "crates/connectors/curseforge",
+    "crates/connectors/oneclient",
+    "crates/artwork",
+    "crates/tracker",
+    "crates/discord",
+    "crates/saves",
+    "crates/store",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.89"
+
+[workspace.dependencies]
+ugl-core = { path = "crates/core" }
+ugl-steam = { path = "crates/connectors/steam" }
+ugl-riot = { path = "crates/connectors/riot" }
+ugl-epic = { path = "crates/connectors/epic" }
+ugl-xbox = { path = "crates/connectors/xbox" }
+ugl-minecraft = { path = "crates/connectors/minecraft" }
+ugl-curseforge = { path = "crates/connectors/curseforge" }
+ugl-oneclient = { path = "crates/connectors/oneclient" }
+ugl-artwork = { path = "crates/artwork" }
+ugl-tracker = { path = "crates/tracker" }
+ugl-discord = { path = "crates/discord" }
+ugl-saves = { path = "crates/saves" }
+ugl-store = { path = "crates/store" }
+
+# pinned to the version rusqlite_migration supports (single sqlite3 link)
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+nucleo-matcher = "0.3"
+winreg = "0.56"
+directories = "6"
+open = "5"
+time = { version = "0.3", features = ["parsing", "formatting"] }
+async-trait = "0.1"
+reqwest = { version = "0.13", features = ["json", "query", "form"] }
+# 3.x: stable Entry API backed by Windows Credential Manager / macOS Keychain / Secret Service
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "ico"] }
+webp = "0.3"
+notify = "9"
+toml = "1"
+base64 = "0.23"
+url = "2"
+percent-encoding = "2"
+zstd = "0.14"
+tar = "0.4"
+glob = "0.3"
+walkdir = "2"
+sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+zeroize = "1"
+getrandom = "0.3"
+quick-xml = "0.42"
+serde_yaml_ng = "0.10"
+
+# Hot paths that are painfully slow unoptimized (manifest parsing, KDF,
+# hashing, compression) stay fast in dev builds too.
+[profile.dev.package.serde_yaml_ng]
+opt-level = 3
+[profile.dev.package.unsafe-libyaml]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.zstd-sys]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

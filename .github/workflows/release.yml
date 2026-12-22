@@ -1,0 +1,55 @@
+# Builds the Windows installer and the signed updater files, and attaches them
+# to a draft GitHub release. Publish the draft to ship it: installed copies of
+# Uni Launcher then offer the update.
+#
+# Trigger: push a tag like v0.2.0 (the version in app/src-tauri/tauri.conf.json
+# must match), or run it by hand from the Actions tab.
+#
+# Required repository secrets:
+#   TAURI_SIGNING_PRIVATE_KEY           contents of your uni-launcher.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password (empty if it has none)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install UI dependencies
+        working-directory: app
+        run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tagName: v__VERSION__
+          releaseName: Uni Launcher v__VERSION__
+          releaseBody: |
+            Download `Uni Launcher_*_x64-setup.exe` below to install.
+            Already installed? The launcher offers this update by itself.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true

@@ -1,0 +1,149 @@
+use image::imageops::FilterType;
+use image::{DynamicImage, GenericImageView};
+use std::path::Path;
+use ugl_core::ArtKind;
+
+/// Largest width kept per slot. Covers are shown ≤ ~260 css px wide, so 400 px
+/// covers 1.5× displays. Heroes are the full-window Home background: Steam's
+/// 3840x1240 hero at 3200 px is ~1030 px tall, enough for a maximised 1080p window.
+/// Logos are drawn up to 480 css px wide on Home, so 960 px for 2× displays.
+/// The recommended upload sizes in the UI (`app/src/artSpec.ts`) follow these.
+fn max_width(kind: ArtKind) -> u32 {
+    match kind {
+        ArtKind::Cover => 400,
+        ArtKind::Hero => 3200,
+        ArtKind::Logo => 960,
+    }
+}
+
+/// Grid tiles show heroes ~250-400 css px wide; a separate small rendition keeps
+/// a screenful of tiles from decoding dozens of full-size images.
+const HERO_THUMB_WIDTH: u32 = 960;
+
+/// `12-hero.webp` -> `12-hero.thumb.webp`.
+pub fn thumb_path(out: &Path) -> std::path::PathBuf {
+    out.with_extension("thumb.webp")
+}
+
+const QUALITY: f32 = 80.0;
+
+/// Decode, downscale and write a lossy WebP. Writes to a temp file and renames
+/// so the UI never sees a half-written image.
+pub fn encode_to(bytes: &[u8], kind: ArtKind, out: &Path) -> Result<(), String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
+    write_slot(img, kind, out)
+}
+
+/// Downscale for the slot and write it (plus the tile thumbnail for heroes).
+fn write_slot(img: DynamicImage, kind: ArtKind, out: &Path) -> Result<(), String> {
+    let img = downscale(img, max_width(kind));
+    if kind == ArtKind::Hero {
+        // Written first: the UI falls back to the full image while it is missing.
+        write_webp(&downscale(img.clone(), HERO_THUMB_WIDTH), kind, &thumb_path(out))?;
+    }
+    write_webp(&img, kind, out)
+}
+
+/// Largest image file accepted as custom artwork.
+pub const MAX_CUSTOM_BYTES: usize = 40 * 1024 * 1024;
+
+/// Process a user-picked image like fetched art (same sizes, same thumbnail).
+/// Returns the picked image's original size, for "too small" hints.
+pub fn encode_custom(bytes: &[u8], kind: ArtKind, out: &Path) -> Result<(u32, u32), String> {
+    if bytes.len() > MAX_CUSTOM_BYTES {
+        return Err(format!("image is larger than {} MB", MAX_CUSTOM_BYTES / (1024 * 1024)));
+    }
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a supported image (PNG, JPEG or WebP): {e}"))?;
+    let size = img.dimensions();
+    if size.0 < 16 || size.1 < 16 {
+        return Err("image is too small".into());
+    }
+    write_slot(img, kind, out)?;
+    Ok(size)
+}
+
+fn write_webp(img: &DynamicImage, kind: ArtKind, out: &Path) -> Result<(), String> {
+    let (w, h) = img.dimensions();
+    let encoded = if kind == ArtKind::Logo || img.color().has_alpha() {
+        let rgba = img.to_rgba8();
+        webp::Encoder::from_rgba(&rgba, w, h).encode(QUALITY).to_vec()
+    } else {
+        let rgb = img.to_rgb8();
+        webp::Encoder::from_rgb(&rgb, w, h).encode(QUALITY).to_vec()
+    };
+    let tmp = out.with_extension("tmp");
+    std::fs::write(&tmp, &encoded).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, out).map_err(|e| format!("rename {}: {e}", out.display()))
+}
+
+/// Re-encode a user-picked theme background: at most 1920 px wide, lossy WebP.
+/// Keeps `.theme` files small enough to share.
+pub fn encode_background(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a supported image: {e}"))?;
+    let img = downscale(img, 1920);
+    let (w, h) = img.dimensions();
+    let rgb = img.to_rgb8();
+    Ok(webp::Encoder::from_rgb(&rgb, w, h).encode(76.0).to_vec())
+}
+
+fn downscale(img: DynamicImage, max_w: u32) -> DynamicImage {
+    let (w, h) = img.dimensions();
+    if w <= max_w {
+        return img;
+    }
+    let new_h = ((h as f64) * (max_w as f64) / (w as f64)).round().max(1.0) as u32;
+    img.resize_exact(max_w, new_h, FilterType::Triangle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_and_downscales() {
+        let img = DynamicImage::new_rgb8(1200, 1800);
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let out = std::env::temp_dir().join(format!("ugl-art-test-{}.webp", std::process::id()));
+        encode_to(&png, ArtKind::Cover, &out).unwrap();
+        let decoded = image::open(&out).unwrap();
+        std::fs::remove_file(&out).ok();
+        assert_eq!(decoded.dimensions(), (400, 600));
+    }
+
+    #[test]
+    fn heroes_get_a_thumbnail() {
+        let img = DynamicImage::new_rgb8(3840, 1240);
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let out = std::env::temp_dir().join(format!("ugl-hero-test-{}.webp", std::process::id()));
+        encode_to(&png, ArtKind::Hero, &out).unwrap();
+        let full = image::open(&out).unwrap().dimensions();
+        let thumb = image::open(thumb_path(&out)).unwrap().dimensions();
+        std::fs::remove_file(&out).ok();
+        std::fs::remove_file(thumb_path(&out)).ok();
+        assert_eq!(full, (3200, 1033));
+        assert_eq!(thumb, (960, 310));
+    }
+
+    #[test]
+    fn custom_art_reports_the_picked_size() {
+        let img = DynamicImage::new_rgba8(1200, 360);
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let out = std::env::temp_dir().join(format!("ugl-custom-test-{}.webp", std::process::id()));
+        let size = encode_custom(&png, ArtKind::Logo, &out).unwrap();
+        let stored = image::open(&out).unwrap().dimensions();
+        std::fs::remove_file(&out).ok();
+        assert_eq!(size, (1200, 360));
+        assert_eq!(stored, (960, 288));
+        assert!(encode_custom(b"nope", ArtKind::Cover, &out).is_err());
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        let out = std::env::temp_dir().join("ugl-never-written.webp");
+        assert!(encode_to(b"not an image", ArtKind::Hero, &out).is_err());
+        assert!(!out.exists());
+    }
+}

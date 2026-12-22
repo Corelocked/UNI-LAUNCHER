@@ -1,0 +1,17 @@
+[package]
+name = "ugl-curseforge"
+description = "CurseForge connector: Minecraft modpack instances"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+ugl-oneclient.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

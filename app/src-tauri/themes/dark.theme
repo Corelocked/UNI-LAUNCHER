@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "dark",
+  "name": "Dark",
+  "author": "Built-in",
+  "base": "dark",
+  "colors": {
+    "bg": "#0b0d13",
+    "bg-elev": "#12151e",
+    "bg-elev-2": "#181c27",
+    "bg-hover": "#212634",
+    "border": "#242a38",
+    "text": "#eef0f6",
+    "text-muted": "#8d95a9",
+    "accent": "#3358ff",
+    "accent-text": "#ffffff",
+    "danger": "#e5484d"
+  },
+  "typography": { "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif", "size": 14 },
+  "shape": { "radius": 12, "card_aspect": "2/3" },
+  "window": { "effect": "none" }
+}
