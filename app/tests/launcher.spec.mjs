@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
     const responses = {
       theme_active: { colors: {}, typography: {}, window: {}, shape: {}, background: {}, base: "dark" },
       platforms: [], platform_icons: [], collections_list: [], accounts_list: [], activity_live: [],
-      library_list: games, settings_all: settings, startup_mode: "off", "plugin:event|listen": 1,
+      library_scan: [], library_list: games, settings_all: settings, startup_mode: "off", "plugin:event|listen": 1,
     };
     window.launches = [];
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
@@ -34,6 +34,11 @@ test.beforeEach(async ({ page }) => {
       unregisterCallback() {},
       convertFileSrc: path => path,
       async invoke(command, args) {
+        if (command === "library_scan" && window.sampleArt) {
+          games[0].cover = { path: "/test-art/cover.webp", version: window.sampleArt };
+          games[0].hero = { path: "/test-art/hero.webp", version: window.sampleArt };
+          games[0].title = "Hades " + ++window.scans;
+        }
         if (command === "setting_set") {
           if (args.key === window.failSetting) throw "Could not save preference";
           settings[args.key] = args.value;
@@ -78,6 +83,32 @@ test("library defaults and controller prompts survive window recreation", async 
   await expect(dialog.getByLabel("Button prompts")).toHaveValue("playstation");
   await selectTab(page, "Library");
   await expect(dialog.getByLabel("All games density")).toHaveValue("compact");
+});
+
+test("covers and fallback artwork stay visible after rescans", async ({ page }) => {
+  await page.route("http://localhost/test-art/**", route => {
+    if (route.request().url().includes(".thumb.webp")) return route.fulfill({ status: 404 });
+    return route.fulfill({ path: join(process.cwd(), "src-tauri", "icons", "128x128.png") });
+  });
+  await openLibrary(page);
+  await page.getByTitle("Covers", { exact: true }).click();
+  const card = page.locator(".library-grid .card").first();
+  const cover = card.locator(".art-img");
+  const hero = page.locator(".detail .art-img").first();
+  await page.evaluate(() => { window.scans = 0; });
+  for (const [scan, version] of [[1, 1], [2, 1], [3, 2]]) {
+    await page.evaluate(value => { window.sampleArt = value; }, version);
+    await page.getByTitle("Rescan launchers and sync accounts").click();
+    await expect(card).toHaveAttribute("aria-label", "Hades " + scan);
+    if (scan === 1) await card.click();
+    await expect(cover).toHaveAttribute("src", "/test-art/cover.webp?v=" + version);
+    await expect(hero).toHaveAttribute("src", "/test-art/hero.webp?v=" + version);
+    // A decoded image with opacity zero still passes Playwright's visibility check.
+    await expect(cover).toHaveClass(/\bloaded\b/);
+    await expect(hero).toHaveClass(/\bloaded\b/);
+    await expect(cover).toHaveCSS("opacity", "1");
+    await expect(hero).toHaveCSS("opacity", "1");
+  }
 });
 
 test("failed preference writes restore the previous value", async ({ page }) => {

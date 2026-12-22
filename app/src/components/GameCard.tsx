@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import { artUrl, thumbUrl } from "../api";
 import { duration, placeholderArt, updateLabel } from "../format";
 import { PLATFORMS } from "../platforms";
@@ -104,37 +104,32 @@ export function Art(props: {
   fit?: "cover" | "contain";
   onError?: () => void;
 }) {
-  const [loaded, setLoaded] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  createEffect(
-    on(
-      () => props.src,
-      () => {
-        setLoaded(false);
-        setFailed(false);
-      },
-      { defer: true },
-    ),
-  );
-  const src = () => (failed() && props.fallback ? props.fallback : props.src);
+  // Rescans replace game objects. Only a new image URL should reset the
+  // load state, since the webview won't fire load again for an unchanged src.
   return (
-    <Show when={src()}>
-      <img
-        class={`art-img ${props.class ?? ""}`}
-        classList={{ loaded: loaded() }}
-        src={src()}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        style={{ "object-fit": props.fit ?? "cover" }}
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          setLoaded(false);
-          if (props.fallback && !failed()) setFailed(true);
-          else props.onError?.();
-        }}
-      />
+    <Show keyed when={props.src}>
+      {(src) => {
+        const [loaded, setLoaded] = createSignal(false);
+        const [failed, setFailed] = createSignal(false);
+        return (
+          <img
+            class={`art-img ${props.class ?? ""}`}
+            classList={{ loaded: loaded() }}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            style={{ "object-fit": props.fit ?? "cover" }}
+            onLoad={() => setLoaded(true)}
+            onError={() => {
+              setLoaded(false);
+              if (props.fallback && props.fallback !== src && !failed()) setFailed(true);
+              else props.onError?.();
+            }}
+            src={failed() && props.fallback ? props.fallback : src}
+          />
+        );
+      }}
     </Show>
   );
 }
