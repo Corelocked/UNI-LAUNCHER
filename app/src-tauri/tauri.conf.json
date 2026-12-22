@@ -61,7 +61,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU3NTFEMUQxRDJBMjE0NjYKUldSbUZLTFMwZEZSNStLaU1OenZDNUFKYkt4UEtMY3QvbmpRcHhzem5pMGJNcUNHT2lFZHRXSGwK",
       "endpoints": [
-        "https://github.com/Corelocked/epic-steam/releases/latest/download/latest.json"
+        "https://github.com/Corelocked/UNI-LAUNCHER/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
