@@ -20,3 +20,6 @@ app/.preview/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Personal project notes
+PROMPT.md
