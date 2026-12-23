@@ -15,6 +15,9 @@ export type PlatformId =
   | "itch"
   | "amazon"
   | "hoyoplay"
+  | "kuro"
+  | "gryphline"
+  | "infold"
   | "manual";
 
 export type Support = "official" | "local" | "unofficial" | "deep_link" | "none";

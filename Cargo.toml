@@ -16,6 +16,9 @@ members = [
     "crates/connectors/itch",
     "crates/connectors/amazon",
     "crates/connectors/hoyoplay",
+    "crates/connectors/kuro",
+    "crates/connectors/gryphline",
+    "crates/connectors/infold",
     "crates/artwork",
     "crates/tracker",
     "crates/discord",
@@ -46,6 +49,9 @@ ugl-battlenet = { path = "crates/connectors/battlenet" }
 ugl-itch = { path = "crates/connectors/itch" }
 ugl-amazon = { path = "crates/connectors/amazon" }
 ugl-hoyoplay = { path = "crates/connectors/hoyoplay" }
+ugl-kuro = { path = "crates/connectors/kuro" }
+ugl-gryphline = { path = "crates/connectors/gryphline" }
+ugl-infold = { path = "crates/connectors/infold" }
 ugl-artwork = { path = "crates/artwork" }
 ugl-tracker = { path = "crates/tracker" }
 ugl-discord = { path = "crates/discord" }

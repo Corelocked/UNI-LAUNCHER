@@ -1,0 +1,13 @@
+[package]
+name = "ugl-gryphline"
+description = "Gryphline/Hypergryph launcher connector: Arknights: Endfield (global, China, Bilibili) and Arknights (China) installs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

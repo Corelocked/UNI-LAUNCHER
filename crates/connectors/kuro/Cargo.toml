@@ -1,0 +1,14 @@
+[package]
+name = "ugl-kuro"
+description = "Kuro Games connector: Wuthering Waves (and Punishing: Gray Raven) installs from the Kuro launcher's local files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

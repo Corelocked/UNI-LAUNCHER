@@ -4,7 +4,7 @@
 
 # Uni Launcher
 
-**One library for all your PC games.** Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, HoYoPlay, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
+**One library for all your PC games.** Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, HoYoPlay, Wuthering Waves, Arknights: Endfield, Infinity Nikki, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
 
 Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
@@ -80,7 +80,10 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 | Ubisoft Connect | ✅ Registry | — | ✅ via Ubisoft Connect | |
 | Battle.net | ✅ Registry | — | ✅ via Battle.net | Unknown products open the Battle.net app |
 | Amazon Games | ✅ Local database (read-only) | — | ✅ via Amazon Games | |
-| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd; Windows asks for admin as with HoYoPlay |
+| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd and more; Windows asks for admin as with HoYoPlay |
+| Kuro Games | ✅ Registry & launcher files | — | ✅ Game executable | Wuthering Waves (global, China) and Punishing: Gray Raven; Windows asks for admin |
+| Gryphline / Hypergryph | ✅ Launcher folders | — | ⚠️ Opens the launcher on the game | Arknights: Endfield; the game only starts from its own launcher |
+| Infold Games | ✅ Registry & launcher files | — | ⚠️ Opens the Infold launcher | Infinity Nikki (global, China) |
 | itch.io | ✅ Local database (read-only) | — | ✅ via the itch app | Playtime and covers from itch |
 | Riot Games | ✅ Local files | — | ✅ via Riot Client | Never touches Vanguard or game files |
 | Xbox / Microsoft Store | ✅ Installed packages | — | ✅ | |
@@ -165,7 +168,7 @@ app/                  Tauri app
   src-tauri/          App shell: commands, background services, tray, themes
 crates/
   core/               Library model, SQLite database, connector traits, launching
-  connectors/         steam, epic, gog, ea, ubisoft, battlenet, amazon, hoyoplay, itch, riot, xbox, minecraft, curseforge, oneclient
+  connectors/         steam, epic, gog, ea, ubisoft, battlenet, amazon, hoyoplay, kuro, gryphline, infold, itch, riot, xbox, minecraft, curseforge, oneclient
   artwork/            Artwork fetching, resizing and WebP cache
   store/              Steam/Epic store lists and free-game promotions
   tracker/            Running-game detection and idle time
@@ -191,7 +194,7 @@ Adding a launcher means implementing the `PlatformConnector` trait in `crates/co
 
 ## Disclaimer
 
-Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, GOG, Electronic Arts, Ubisoft, Blizzard Entertainment, Amazon, HoYoverse/Cognosphere/miHoYo, itch.io, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost or Discord. All game names, artwork and trademarks belong to their respective owners.
+Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, GOG, Electronic Arts, Ubisoft, Blizzard Entertainment, Amazon, HoYoverse/Cognosphere/miHoYo, Kuro Games, Hypergryph/Gryphline, Infold/Papergames, itch.io, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost or Discord. All game names, artwork and trademarks belong to their respective owners.
 
 ## License
 

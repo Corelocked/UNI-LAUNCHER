@@ -594,6 +594,9 @@ const LOCAL_ONLY: { platform: PlatformId; note: string }[] = [
   { platform: "itch", note: "Installed games are read from the itch app's local library; its sign-in data is never touched." },
   { platform: "amazon", note: "Installed games are read from the Amazon Games app's local library; no sign-in needed." },
   { platform: "hoyoplay", note: "HoYoverse games (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd) are read from HoYoPlay's local data; global and China editions." },
+  { platform: "kuro", note: "Wuthering Waves and Punishing: Gray Raven are detected from the Kuro launcher's local files; no sign-in needed." },
+  { platform: "gryphline", note: "Arknights: Endfield is detected in the launcher's game folders and opened through its own launcher, which the game requires." },
+  { platform: "infold", note: "Infinity Nikki is detected from the Infold launcher's local files and opened through that launcher." },
 ];
 
 function AccountsTab() {

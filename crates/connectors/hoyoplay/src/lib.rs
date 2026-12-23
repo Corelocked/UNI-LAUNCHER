@@ -7,14 +7,20 @@
 //!   `HYP-<region>` URL protocol handler. `launcher.exe` lives there.
 //! * Installs: `%AppData%\<company>\HYP\<generation>\data\gamedata.dat`, an
 //!   MMKV store with one JSON record per game (and per Honkai Impact 3rd
-//!   regional package): `gameBiz`, `packageName`, `installPath`,
-//!   `gameInstallStatus.gameExeName`, `playStatus.lastPlayTime`. The launcher
+//!   regional package): `gameBiz`, `packageName`, `persistentInstallPath`,
+//!   `installPath`, `gameInstallStatus.gameExeName`, `playStatus.lastPlayTime`.
+//!   The launcher
 //!   pre-fills `installPath` for games that are not installed and does not
 //!   update it when the folder is moved, so a game only counts when its exe
 //!   exists there. Game folders under `<launcher>\games` are scanned as a
 //!   fallback: each has a `config.ini` whose `uapc` JSON names its game biz.
-//! * Launch: the game executable directly, the same as HoYoPlay's Play
-//!   button. These games require elevation, so Windows shows a UAC prompt.
+//!   China's bilibili builds ship their own launcher per game and record the
+//!   folder under `HKCU\Software\miHoYo\HYP\standalone\...\GameInstallPath`.
+//! * Launch: the game executable directly, as Starward and Playnite do. These
+//!   games require elevation, so Windows shows a UAC prompt. (HoYoPlay's
+//!   `--game=<biz>` only opens the game's page in the launcher.)
+//! * Uninstall: `launcher.exe --uninstall_game=<biz>`, the command HoYoPlay
+//!   registers for each game in Windows' installed-apps list.
 //!
 //! Read-only: never writes HoYoPlay's files and never touches game files or
 //! the anti-cheat driver.
@@ -45,6 +51,8 @@ pub struct Edition {
     pub data_dir: Option<PathBuf>,
     /// Game install paths recorded in the registry, as `(game biz, folder)`.
     pub registry_games: Vec<(String, PathBuf)>,
+    /// Games with their own standalone launcher (China's bilibili builds).
+    pub standalone_games: Vec<(String, PathBuf)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +89,7 @@ impl PlatformConnector for HoyoplayConnector {
             installed_detection: Support::Local,
             launch: Support::Local,
             launch_granularity: LaunchGranularity::Game,
-            uninstall: Support::None,
+            uninstall: Support::Official,
         }
     }
 
@@ -108,12 +116,15 @@ impl PlatformConnector for HoyoplayConnector {
         let mut seen_ids = HashSet::new();
         let mut seen_dirs = HashSet::new();
         for edition in self.editions() {
-            if launcher_exe(&edition).is_none() {
+            let launcher = launcher_exe(&edition);
+            // A standalone (bilibili) build can exist without the main launcher.
+            if launcher.is_none() && edition.standalone_games.is_empty() {
                 continue;
             }
-            discovery.client_found = true;
-            for record in candidates(&edition, &mut discovery.warnings) {
-                let Some(game) = record.into_game(edition.region) else { continue };
+            let mut found_standalone = false;
+            for record in candidates(&edition, launcher.is_some(), &mut discovery.warnings) {
+                let standalone = record.standalone;
+                let Some(game) = record.into_game(edition.region, launcher.as_deref()) else { continue };
                 let dir_key = game.install_dir.as_deref().map(dir_key);
                 if seen_ids.contains(&game.platform_game_id) || dir_key.as_ref().is_some_and(|k| seen_dirs.contains(k))
                 {
@@ -121,8 +132,10 @@ impl PlatformConnector for HoyoplayConnector {
                 }
                 seen_ids.insert(game.platform_game_id.clone());
                 seen_dirs.extend(dir_key);
+                found_standalone |= standalone;
                 discovery.games.push(game);
             }
+            discovery.client_found |= launcher.is_some() || found_standalone;
         }
         discovery.games.sort_by(|a, b| a.title.cmp(&b.title).then(a.platform_game_id.cmp(&b.platform_game_id)));
         Ok(discovery)
@@ -148,10 +161,24 @@ struct Candidate {
     exe: Option<String>,
     shortcut_name: Option<String>,
     last_played: Option<i64>,
+    /// From a standalone (bilibili) launcher rather than HoYoPlay itself.
+    standalone: bool,
 }
 
 impl Candidate {
-    fn into_game(self, region: Region) -> Option<DiscoveredGame> {
+    fn new(biz: &str, install: PathBuf) -> Self {
+        Self {
+            biz: biz.to_string(),
+            package: String::new(),
+            install,
+            exe: None,
+            shortcut_name: None,
+            last_played: None,
+            standalone: false,
+        }
+    }
+
+    fn into_game(self, region: Region, launcher: Option<&Path>) -> Option<DiscoveredGame> {
         let known = known_game(&self.biz);
         let exe_name = self.exe.filter(|e| !e.is_empty()).or_else(|| known.map(|k| k.exe(region).to_string()))?;
         // Only a bare file name; a record must not point outside its folder.
@@ -177,6 +204,9 @@ impl Candidate {
         if region == Region::China {
             subtitle.push("China".to_string());
         }
+        if self.standalone {
+            subtitle.push("bilibili".to_string());
+        }
         if let Some(server) = package_label(&self.package) {
             subtitle.push(server.to_string());
         }
@@ -187,7 +217,12 @@ impl Candidate {
         game.process.exes.push(exe);
         game.process.names.push(exe_name);
         game.install_dir = Some(self.install);
-        if let Some(page) = known.map(|k| k.page) {
+        // The command takes only a biz, so it can't pick one Honkai Impact 3rd
+        // region; standalone builds are uninstalled from their own launcher.
+        if let Some(launcher) = launcher.filter(|_| self.package.is_empty() && !self.standalone) {
+            game.uninstall = Some(LaunchSpec::exec(launcher, [format!("--uninstall_game={}", self.biz)]));
+        }
+        if let Some(page) = known.and_then(|k| k.page) {
             let art = vec![ArtRef::PageImage { page: page.into() }];
             game.art = ArtHints { cover: art.clone(), hero: art, logo: Vec::new() };
         }
@@ -197,7 +232,14 @@ impl Candidate {
 
 /// Every place HoYoPlay records a game, most trustworthy first: the newest
 /// launcher data, older data generations, the registry, then a folder scan.
-fn candidates(edition: &Edition, warnings: &mut Vec<String>) -> Vec<Candidate> {
+fn candidates(edition: &Edition, has_launcher: bool, warnings: &mut Vec<String>) -> Vec<Candidate> {
+    let standalone = edition
+        .standalone_games
+        .iter()
+        .map(|(biz, dir)| Candidate { standalone: true, ..Candidate::new(biz, dir.clone()) });
+    if !has_launcher {
+        return standalone.collect();
+    }
     let mut out = Vec::new();
     if let Some(data) = &edition.data_dir {
         for generation in generations(data) {
@@ -205,7 +247,7 @@ fn candidates(edition: &Edition, warnings: &mut Vec<String>) -> Vec<Candidate> {
             let Ok(bytes) = std::fs::read(&file) else { continue };
             match mmkv::read_strings(&bytes) {
                 Some(map) => {
-                    let mut records: Vec<_> = map.values().filter_map(|json| parse_record(json)).collect();
+                    let mut records: Vec<_> = map.values().flat_map(|json| parse_record(json)).collect();
                     records.sort_by(|a, b| (&a.biz, &a.package).cmp(&(&b.biz, &b.package)));
                     out.extend(records);
                 }
@@ -213,17 +255,11 @@ fn candidates(edition: &Edition, warnings: &mut Vec<String>) -> Vec<Candidate> {
             }
         }
     }
-    out.extend(edition.registry_games.iter().map(|(biz, dir)| Candidate {
-        biz: biz.clone(),
-        package: String::new(),
-        install: dir.clone(),
-        exe: None,
-        shortcut_name: None,
-        last_played: None,
-    }));
+    out.extend(edition.registry_games.iter().map(|(biz, dir)| Candidate::new(biz, dir.clone())));
     if let Some(games) = edition.launcher_dir.as_ref().map(|d| d.join("games")) {
         out.extend(scan_game_folders(&games));
     }
+    out.extend(standalone);
     out
 }
 
@@ -251,6 +287,9 @@ struct Record {
     package_name: String,
     #[serde(default)]
     install_path: String,
+    /// Set once the game is fully installed; `installPath` may be a default.
+    #[serde(default)]
+    persistent_install_path: String,
     #[serde(default)]
     game_install_status: InstallStatus,
     #[serde(default)]
@@ -273,17 +312,24 @@ struct PlayStatus {
     last_play_time: String,
 }
 
-fn parse_record(json: &str) -> Option<Candidate> {
-    let r: Record = serde_json::from_str(json).ok()?;
-    let install = clean_path(&r.install_path)?;
-    Some(Candidate {
-        biz: r.game_biz,
-        package: r.package_name,
-        install,
-        exe: Some(r.game_install_status.game_exe_name).filter(|s| !s.is_empty()),
-        shortcut_name: r.game_shortcut_name,
-        last_played: r.play_status.last_play_time.trim().parse().ok(),
-    })
+/// One candidate per recorded folder, `persistentInstallPath` first.
+fn parse_record(json: &str) -> Vec<Candidate> {
+    let Ok(r) = serde_json::from_str::<Record>(json) else { return Vec::new() };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in [&r.persistent_install_path, &r.install_path].into_iter().filter_map(|p| clean_path(p)) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs.into_iter()
+        .map(|install| Candidate {
+            package: r.package_name.clone(),
+            exe: Some(r.game_install_status.game_exe_name.clone()).filter(|s| !s.is_empty()),
+            shortcut_name: r.game_shortcut_name.clone(),
+            last_played: r.play_status.last_play_time.trim().parse().ok(),
+            ..Candidate::new(&r.game_biz, install)
+        })
+        .collect()
 }
 
 /// HoYoPlay sometimes stores paths with every backslash doubled
@@ -318,15 +364,7 @@ fn scan_game_folders(games_dir: &Path) -> Vec<Candidate> {
         .filter(|e| e.path().is_dir())
         .filter_map(|e| {
             let text = std::fs::read_to_string(e.path().join("config.ini")).ok()?;
-            let biz = config_game_biz(&text)?;
-            Some(Candidate {
-                biz,
-                package: String::new(),
-                install: e.path(),
-                exe: None,
-                shortcut_name: None,
-                last_played: None,
-            })
+            Some(Candidate::new(&config_game_biz(&text)?, e.path()))
         })
         .collect();
     out.sort_by(|a, b| a.install.cmp(&b.install));
@@ -345,7 +383,8 @@ struct KnownGame {
     title: &'static str,
     exe_global: &'static str,
     exe_china: &'static str,
-    page: &'static str,
+    /// Official page whose share image is large enough for artwork.
+    page: Option<&'static str>,
 }
 
 impl KnownGame {
@@ -357,54 +396,33 @@ impl KnownGame {
     }
 }
 
-/// Games by biz prefix (`hk4e_global`, `hk4e_cn`, `hk4e_bilibili`...).
+/// Games by biz prefix (`hk4e_global`, `hk4e_cn`...). Exe names and pages
+/// per HoYoPlay's own game configs (`getGameConfigs`).
 fn known_game(biz: &str) -> Option<&'static KnownGame> {
-    const GAMES: [(&str, KnownGame); 5] = [
-        (
-            "hk4e",
-            KnownGame {
-                title: "Genshin Impact",
-                exe_global: "GenshinImpact.exe",
-                exe_china: "YuanShen.exe",
-                page: "https://genshin.hoyoverse.com/en/",
-            },
-        ),
-        (
-            "hkrpg",
-            KnownGame {
-                title: "Honkai: Star Rail",
-                exe_global: "StarRail.exe",
-                exe_china: "StarRail.exe",
-                page: "https://hsr.hoyoverse.com/en-us/",
-            },
-        ),
+    const fn game(
+        title: &'static str,
+        exe_global: &'static str,
+        exe_china: &'static str,
+        page: Option<&'static str>,
+    ) -> KnownGame {
+        KnownGame { title, exe_global, exe_china, page }
+    }
+    const GAMES: [(&str, KnownGame); 6] = [
+        ("hk4e", game("Genshin Impact", "GenshinImpact.exe", "YuanShen.exe", Some("https://genshin.hoyoverse.com/"))),
+        ("hkrpg", game("Honkai: Star Rail", "StarRail.exe", "StarRail.exe", Some("https://hsr.hoyoverse.com/en-us/"))),
         (
             "nap",
-            KnownGame {
-                title: "Zenless Zone Zero",
-                exe_global: "ZenlessZoneZero.exe",
-                exe_china: "ZenlessZoneZero.exe",
-                page: "https://zenless.hoyoverse.com/en-us/",
-            },
+            game(
+                "Zenless Zone Zero",
+                "ZenlessZoneZero.exe",
+                "ZenlessZoneZero.exe",
+                Some("https://zenless.hoyoverse.com/en-us/"),
+            ),
         ),
-        (
-            "bh3",
-            KnownGame {
-                title: "Honkai Impact 3rd",
-                exe_global: "BH3.exe",
-                exe_china: "BH3.exe",
-                page: "https://honkaiimpact3.hoyoverse.com/global/en-us",
-            },
-        ),
-        (
-            "hyg",
-            KnownGame {
-                title: "Petit Planet",
-                exe_global: "PetitPlanet.exe",
-                exe_china: "PetitPlanet.exe",
-                page: "https://petitplanet.hoyoverse.com/",
-            },
-        ),
+        // Its site shares no image; it is on Steam, which the library falls back to.
+        ("bh3", game("Honkai Impact 3rd", "BH3.exe", "BH3.exe", None)),
+        ("hyg", game("Petit Planet", "PetitPlanet.exe", "PetitPlanet.exe", None)),
+        ("abc", game("Honkai: Nexus Anima", "NexusAnima.exe", "NexusAnima.exe", None)),
     ];
     let prefix = biz.split('_').next()?;
     GAMES.iter().find(|(p, _)| *p == prefix).map(|(_, g)| g)
@@ -441,7 +459,7 @@ fn default_editions() -> Vec<Edition> {
 
         let mut launcher_dir = None;
         let mut registry_games = Vec::new();
-        for name in &gens {
+        for name in gens.iter().filter(|g| !g.eq_ignore_ascii_case("standalone")) {
             let Some(gen_key) = hyp.as_ref().and_then(|k| k.open_subkey(name).ok()) else { continue };
             if launcher_dir.is_none() {
                 launcher_dir = gen_key
@@ -463,11 +481,39 @@ fn default_editions() -> Vec<Edition> {
                 .filter(|exe| exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("launcher.exe")))
                 .and_then(|exe| exe.parent().map(Path::to_path_buf))
         });
-        if launcher_dir.is_some() || data_dir.is_some() {
-            out.push(Edition { region, launcher_dir, data_dir, registry_games });
+        // Global standalone builds (Epic, Google Play Games) lay games out
+        // differently and are listed by their own store; only bilibili's are read.
+        let mut standalone_games = Vec::new();
+        if region == Region::China
+            && let Some(key) = hyp.as_ref().and_then(|k| k.open_subkey("standalone").ok())
+        {
+            collect_standalone(&key, None, 0, &mut standalone_games);
+        }
+        if launcher_dir.is_some() || data_dir.is_some() || !standalone_games.is_empty() {
+            out.push(Edition { region, launcher_dir, data_dir, registry_games, standalone_games });
         }
     }
     out
+}
+
+/// Standalone launchers record each game at
+/// `standalone\<version>\<biz>\<launcher id>\<biz>` with `GameInstallPath`.
+#[cfg(windows)]
+fn collect_standalone(key: &winreg::RegKey, name: Option<&str>, depth: u8, out: &mut Vec<(String, PathBuf)>) {
+    if let Some(dir) = key.get_value::<String, _>("GameInstallPath").ok().as_deref().and_then(clean_path) {
+        let biz = key.get_value::<String, _>("GameBiz").ok().filter(|b| known_game(b).is_some());
+        if let Some(biz) = biz.or_else(|| name.filter(|n| known_game(n).is_some()).map(str::to_string)) {
+            out.push((biz, dir));
+        }
+    }
+    if depth >= 4 {
+        return;
+    }
+    for sub in key.enum_keys().flatten() {
+        if let Ok(child) = key.open_subkey(&sub) {
+            collect_standalone(&child, Some(&sub), depth + 1, out);
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -529,6 +575,7 @@ mod tests {
                     launcher_dir: Some(self.root.join("HoYoPlay")),
                     data_dir: Some(self.root.join("HYP")),
                     registry_games: Vec::new(),
+                    standalone_games: Vec::new(),
                 }]),
             }
         }
@@ -640,14 +687,68 @@ mod tests {
 
     #[test]
     fn rejects_exe_names_with_paths() {
-        let c = Candidate {
-            biz: "hk4e_global".into(),
-            package: String::new(),
-            install: std::env::temp_dir(),
-            exe: Some(r"..\evil.exe".into()),
-            shortcut_name: None,
-            last_played: None,
+        let c = Candidate { exe: Some(r"..\evil.exe".into()), ..Candidate::new("hk4e_global", std::env::temp_dir()) };
+        assert!(c.into_game(Region::Global, None).is_none());
+    }
+
+    #[test]
+    fn uninstalls_through_hoyoplay_except_regional_packages() {
+        let fx = Fixture::new("uninstall");
+        let zzz = fx.game("ZenlessZoneZero Game", "ZenlessZoneZero.exe");
+        let hi3 = fx.game("Houkai3rd game", "BH3.exe");
+        fx.gamedata(
+            "1_1",
+            &[
+                ("nap_global", &record("nap_global", "", &zzz.to_string_lossy(), "ZenlessZoneZero.exe")),
+                ("bh3_globaljp_official", &record("bh3_global", "jp_official", &hi3.to_string_lossy(), "BH3.exe")),
+            ],
+        );
+        let found = fx.connector(Region::Global).discover_installed().unwrap();
+        let launcher = fx.root.join(r"HoYoPlay\launcher.exe");
+        let by_id = |id: &str| found.games.iter().find(|g| g.platform_game_id == id).unwrap();
+        assert_eq!(by_id("nap_global").uninstall, Some(LaunchSpec::exec(&launcher, ["--uninstall_game=nap_global"])));
+        assert_eq!(by_id("bh3_global.jp_official").uninstall, None);
+        assert_eq!(by_id("bh3_global.jp_official").subtitle.as_deref(), Some("Japan"));
+    }
+
+    #[test]
+    fn persistent_install_path_wins() {
+        let fx = Fixture::new("persistent");
+        let real = fx.game("Real", "NexusAnima.exe");
+        let decoy = fx.game("Decoy", "NexusAnima.exe");
+        let rec = serde_json::json!({
+            "gameBiz": "abc_global",
+            "installPath": decoy,
+            "persistentInstallPath": real,
+            "gameInstallStatus": { "gameExeName": "NexusAnima.exe" },
+        })
+        .to_string();
+        fx.gamedata("1_1", &[("abc_global", &rec)]);
+        let found = fx.connector(Region::Global).discover_installed().unwrap();
+        assert_eq!(found.games.len(), 1);
+        assert_eq!(found.games[0].title, "Honkai: Nexus Anima");
+        assert_eq!(found.games[0].install_dir.as_deref(), Some(real.as_path()));
+    }
+
+    #[test]
+    fn bilibili_builds_work_without_the_main_launcher() {
+        let fx = Fixture::new("bilibili");
+        let hsr = fx.game("Star Rail bilibili", "StarRail.exe");
+        let connector = HoyoplayConnector {
+            editions: Some(vec![Edition {
+                region: Region::China,
+                launcher_dir: None,
+                data_dir: None,
+                registry_games: Vec::new(),
+                standalone_games: vec![("hkrpg_cn".into(), hsr.clone()), ("nap_cn".into(), fx.root.join("missing"))],
+            }]),
         };
-        assert!(c.into_game(Region::Global).is_none());
+        let found = connector.discover_installed().unwrap();
+        assert!(found.client_found);
+        assert_eq!(found.games.len(), 1);
+        let g = &found.games[0];
+        assert_eq!(g.platform_game_id, "hkrpg_cn");
+        assert_eq!(g.subtitle.as_deref(), Some("China · bilibili"));
+        assert_eq!(g.uninstall, None);
     }
 }

@@ -5788,8 +5788,11 @@ dependencies = [
  "ugl-ea",
  "ugl-epic",
  "ugl-gog",
+ "ugl-gryphline",
  "ugl-hoyoplay",
+ "ugl-infold",
  "ugl-itch",
+ "ugl-kuro",
  "ugl-minecraft",
  "ugl-oneclient",
  "ugl-riot",
@@ -5903,6 +5906,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ugl-gryphline"
+version = "0.3.0"
+dependencies = [
+ "ugl-core",
+ "winreg",
+]
+
+[[package]]
 name = "ugl-hoyoplay"
 version = "0.3.0"
 dependencies = [
@@ -5910,6 +5921,14 @@ dependencies = [
  "serde_json",
  "ugl-core",
  "winreg",
+]
+
+[[package]]
+name = "ugl-infold"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "ugl-core",
 ]
 
 [[package]]
@@ -5921,6 +5940,15 @@ dependencies = [
  "serde_json",
  "time",
  "ugl-core",
+]
+
+[[package]]
+name = "ugl-kuro"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "ugl-core",
+ "winreg",
 ]
 
 [[package]]

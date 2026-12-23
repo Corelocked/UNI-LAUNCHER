@@ -1,0 +1,11 @@
+[package]
+name = "ugl-infold"
+description = "Infold connector: Infinity Nikki installs from the Infold launcher's local files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ugl-core.workspace = true
+serde_json.workspace = true

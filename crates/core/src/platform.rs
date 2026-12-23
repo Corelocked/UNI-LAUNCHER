@@ -20,12 +20,15 @@ pub enum PlatformId {
     Itch,
     Amazon,
     Hoyoplay,
+    Kuro,
+    Gryphline,
+    Infold,
     /// User-added executables that no store knows about.
     Manual,
 }
 
 impl PlatformId {
-    pub const ALL: [PlatformId; 15] = [
+    pub const ALL: [PlatformId; 18] = [
         Self::Steam,
         Self::Riot,
         Self::Epic,
@@ -40,6 +43,9 @@ impl PlatformId {
         Self::Itch,
         Self::Amazon,
         Self::Hoyoplay,
+        Self::Kuro,
+        Self::Gryphline,
+        Self::Infold,
         Self::Manual,
     ];
 
@@ -59,6 +65,9 @@ impl PlatformId {
             Self::Itch => "itch",
             Self::Amazon => "amazon",
             Self::Hoyoplay => "hoyoplay",
+            Self::Kuro => "kuro",
+            Self::Gryphline => "gryphline",
+            Self::Infold => "infold",
             Self::Manual => "manual",
         }
     }
@@ -79,6 +88,9 @@ impl PlatformId {
             Self::Itch => "itch.io",
             Self::Amazon => "Amazon Games",
             Self::Hoyoplay => "HoYoPlay",
+            Self::Kuro => "Kuro Games",
+            Self::Gryphline => "Gryphline",
+            Self::Infold => "Infold Games",
             Self::Manual => "Manual",
         }
     }

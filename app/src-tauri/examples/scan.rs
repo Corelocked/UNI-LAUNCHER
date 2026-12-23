@@ -23,6 +23,9 @@ fn main() {
         Arc::new(ugl_itch::ItchConnector::default()),
         Arc::new(ugl_amazon::AmazonConnector::default()),
         Arc::new(ugl_hoyoplay::HoyoplayConnector::default()),
+        Arc::new(ugl_kuro::KuroConnector::default()),
+        Arc::new(ugl_gryphline::GryphlineConnector::default()),
+        Arc::new(ugl_infold::InfoldConnector::default()),
     ];
     let total = Instant::now();
     for c in connectors {
