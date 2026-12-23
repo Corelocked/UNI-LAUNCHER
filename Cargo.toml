@@ -15,6 +15,7 @@ members = [
     "crates/connectors/battlenet",
     "crates/connectors/itch",
     "crates/connectors/amazon",
+    "crates/connectors/hoyoplay",
     "crates/artwork",
     "crates/tracker",
     "crates/discord",
@@ -24,7 +25,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.89"
@@ -44,6 +45,7 @@ ugl-ubisoft = { path = "crates/connectors/ubisoft" }
 ugl-battlenet = { path = "crates/connectors/battlenet" }
 ugl-itch = { path = "crates/connectors/itch" }
 ugl-amazon = { path = "crates/connectors/amazon" }
+ugl-hoyoplay = { path = "crates/connectors/hoyoplay" }
 ugl-artwork = { path = "crates/artwork" }
 ugl-tracker = { path = "crates/tracker" }
 ugl-discord = { path = "crates/discord" }

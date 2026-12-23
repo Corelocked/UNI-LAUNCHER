@@ -46,6 +46,7 @@ ugl-ubisoft.workspace = true
 ugl-battlenet.workspace = true
 ugl-itch.workspace = true
 ugl-amazon.workspace = true
+ugl-hoyoplay.workspace = true
 ugl-artwork.workspace = true
 ugl-tracker.workspace = true
 ugl-discord.workspace = true

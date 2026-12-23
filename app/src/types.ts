@@ -14,6 +14,7 @@ export type PlatformId =
   | "battlenet"
   | "itch"
   | "amazon"
+  | "hoyoplay"
   | "manual";
 
 export type Support = "official" | "local" | "unofficial" | "deep_link" | "none";

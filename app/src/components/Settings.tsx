@@ -593,6 +593,7 @@ const LOCAL_ONLY: { platform: PlatformId; note: string }[] = [
   { platform: "battlenet", note: "Installed games are detected locally and launched through the Battle.net app." },
   { platform: "itch", note: "Installed games are read from the itch app's local library; its sign-in data is never touched." },
   { platform: "amazon", note: "Installed games are read from the Amazon Games app's local library; no sign-in needed." },
+  { platform: "hoyoplay", note: "HoYoverse games (Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd) are read from HoYoPlay's local data; global and China editions." },
 ];
 
 function AccountsTab() {

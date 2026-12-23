@@ -67,6 +67,7 @@ fn connectors() -> Vec<Arc<dyn PlatformConnector>> {
         Arc::new(ugl_battlenet::BattlenetConnector::default()),
         Arc::new(ugl_itch::ItchConnector::default()),
         Arc::new(ugl_amazon::AmazonConnector::default()),
+        Arc::new(ugl_hoyoplay::HoyoplayConnector::default()),
     ]
 }
 

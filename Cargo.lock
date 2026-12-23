@@ -5750,7 +5750,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-amazon"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "rusqlite",
  "ugl-core",
@@ -5758,7 +5758,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-app"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "image",
@@ -5788,6 +5788,7 @@ dependencies = [
  "ugl-ea",
  "ugl-epic",
  "ugl-gog",
+ "ugl-hoyoplay",
  "ugl-itch",
  "ugl-minecraft",
  "ugl-oneclient",
@@ -5807,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-artwork"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "image",
  "reqwest",
@@ -5822,14 +5823,14 @@ dependencies = [
 
 [[package]]
 name = "ugl-battlenet"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ugl-core",
 ]
 
 [[package]]
 name = "ugl-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5845,12 +5846,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "windows-sys 0.101.0",
  "winreg",
 ]
 
 [[package]]
 name = "ugl-curseforge"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5862,7 +5864,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-discord"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5871,7 +5873,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-ea"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "quick-xml 0.42.0",
  "ugl-core",
@@ -5880,7 +5882,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-epic"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -5894,15 +5896,25 @@ dependencies = [
 
 [[package]]
 name = "ugl-gog"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ugl-core",
  "winreg",
 ]
 
 [[package]]
+name = "ugl-hoyoplay"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ugl-core",
+ "winreg",
+]
+
+[[package]]
 name = "ugl-itch"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5913,7 +5925,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-minecraft"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5925,7 +5937,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-oneclient"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5939,7 +5951,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-riot"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5948,7 +5960,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-saves"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -5984,7 +5996,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-steam"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "directories",
@@ -5998,7 +6010,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-store"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "image",
  "reqwest",
@@ -6014,7 +6026,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-tracker"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "tracing",
  "ugl-core",
@@ -6023,7 +6035,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-ubisoft"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ugl-core",
  "winreg",
@@ -6031,7 +6043,7 @@ dependencies = [
 
 [[package]]
 name = "ugl-xbox"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "tracing",
  "ugl-core",

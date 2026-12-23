@@ -22,6 +22,7 @@ fn main() {
         Arc::new(ugl_battlenet::BattlenetConnector::default()),
         Arc::new(ugl_itch::ItchConnector::default()),
         Arc::new(ugl_amazon::AmazonConnector::default()),
+        Arc::new(ugl_hoyoplay::HoyoplayConnector::default()),
     ];
     let total = Instant::now();
     for c in connectors {

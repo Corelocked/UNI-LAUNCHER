@@ -24,6 +24,7 @@ export const PLATFORMS: Record<PlatformId, PlatformStyle> = {
   battlenet: { name: "Battle.net", mark: "B", bg: "#148eff", fg: "#ffffff", color: "#38bdf8" },
   itch: { name: "itch.io", mark: "it", bg: "#fa5c5c", fg: "#ffffff", color: "#ec4899" },
   amazon: { name: "Amazon Games", mark: "A", bg: "#232f3e", fg: "#ff9900", color: "#f59e0b" },
+  hoyoplay: { name: "HoYoPlay", mark: "HY", bg: "#0f1a2e", fg: "#ffd479", color: "#eab308" },
   manual: { name: "Manual", mark: "+", bg: "#4b5563", fg: "#ffffff", color: "#6b7280" },
 };
 
@@ -37,6 +38,7 @@ export const PLATFORM_ORDER: PlatformId[] = [
   "battlenet",
   "riot",
   "amazon",
+  "hoyoplay",
   "itch",
   "minecraft",
   "curseforge",

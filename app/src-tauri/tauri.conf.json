@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Uni Launcher",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "identifier": "dev.ugl.launcher",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -44,8 +44,8 @@
     ],
     "publisher": "Uni Launcher",
     "category": "Game",
-    "shortDescription": "One library for Steam, Epic, GOG, EA, Ubisoft, Battle.net, Amazon, itch.io, Riot, Xbox, Minecraft and more",
-    "longDescription": "Uni Launcher brings your games from Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient into one library, with playtime tracking, Discord Rich Presence, save backups, themes and free-game alerts.",
+    "shortDescription": "One library for Steam, Epic, GOG, EA, Ubisoft, Battle.net, Amazon, HoYoPlay, itch.io, Riot, Xbox, Minecraft and more",
+    "longDescription": "Uni Launcher brings your games from Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, HoYoPlay, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient into one library, with playtime tracking, Discord Rich Presence, save backups, themes and free-game alerts.",
     "copyright": "Copyright © 2026 Uni Launcher contributors",
     "windows": {
       "nsis": {
