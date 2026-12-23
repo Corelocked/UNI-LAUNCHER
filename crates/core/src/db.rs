@@ -198,6 +198,12 @@ const MIGRATIONS: &[&str] = &[
         UPDATE game_sources SET installed_at = NEW.last_seen WHERE id = NEW.id;
     END;
     "#,
+    // 9: online update checks (JSON UpdateCheck from scans) and the newest
+    // version the app's update worker found for them.
+    r#"
+    ALTER TABLE game_sources ADD COLUMN update_check_json TEXT;
+    ALTER TABLE game_sources ADD COLUMN latest_version TEXT;
+    "#,
 ];
 
 pub fn migrations() -> Migrations<'static> {

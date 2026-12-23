@@ -21,6 +21,13 @@
 //!   `--game=<biz>` only opens the game's page in the launcher.)
 //! * Uninstall: `launcher.exe --uninstall_game=<biz>`, the command HoYoPlay
 //!   registers for each game in Windows' installed-apps list.
+//! * Updates: a running or interrupted update is HoYoPlay's `downloading`
+//!   flag or a `downloading_mode` in the game's `config.ini`. Updates that are
+//!   out but not started are only known online, so each game carries an
+//!   [`UpdateCheck`]: its installed `game_version` (from `config.ini`) and
+//!   HoYoPlay's public `getGameBranches` list, which the app's update worker
+//!   reads with [`latest_versions`]. Both open HoYoPlay on the game's page
+//!   (`launcher.exe --game=<biz>`), where the update is started.
 //!
 //! Read-only: never writes HoYoPlay's files and never touches game files or
 //! the anti-cheat driver.
@@ -28,12 +35,15 @@
 mod mmkv;
 
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use ugl_core::connector::{
     Capabilities, ClientApp, Discovery, LaunchGranularity, PlatformConnector, Support, WatchDir,
 };
-use ugl_core::{ArtHints, ArtRef, DiscoveredGame, LaunchSpec, PlatformId, Result};
+use ugl_core::{
+    ArtHints, ArtRef, DiscoveredGame, LaunchSpec, PlatformId, Result, UpdateCheck, UpdateFeed, UpdateState,
+    UpdateStatus,
+};
 
 #[derive(Debug, Default)]
 pub struct HoyoplayConnector {
@@ -77,6 +87,56 @@ impl Region {
             Self::China => "HYP-cn",
         }
     }
+
+    /// HoYoPlay's own list of current game versions (public, no sign-in).
+    fn branches_url(self) -> &'static str {
+        match self {
+            Self::Global => {
+                "https://sg-hyp-api.hoyoverse.com/hyp/hyp-connect/api/getGameBranches?launcher_id=VYTpXlbWo8"
+            }
+            Self::China => "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getGameBranches?launcher_id=jGHBHlcOq1",
+        }
+    }
+}
+
+/// Current version per game biz from a `getGameBranches` response. Honkai
+/// Impact 3rd lists one branch per region under a single biz; a biz is left
+/// out unless all its branches agree, since the regions can't be told apart.
+pub fn latest_versions(body: &str) -> HashMap<String, String> {
+    #[derive(Deserialize)]
+    struct Response {
+        data: Data,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        game_branches: Vec<Branch>,
+    }
+    #[derive(Deserialize)]
+    struct Branch {
+        game: Game,
+        main: Option<Main>,
+    }
+    #[derive(Deserialize)]
+    struct Game {
+        biz: String,
+    }
+    #[derive(Deserialize)]
+    struct Main {
+        tag: String,
+    }
+    let Ok(response) = serde_json::from_str::<Response>(body) else { return HashMap::new() };
+    let mut out: HashMap<String, Option<String>> = HashMap::new();
+    for branch in response.data.game_branches {
+        let Some(tag) = branch.main.map(|m| m.tag).filter(|t| !t.trim().is_empty()) else { continue };
+        out.entry(branch.game.biz)
+            .and_modify(|seen| {
+                if seen.as_deref() != Some(tag.as_str()) {
+                    *seen = None;
+                }
+            })
+            .or_insert(Some(tag));
+    }
+    out.into_iter().filter_map(|(biz, tag)| Some((biz, tag?))).collect()
 }
 
 impl PlatformConnector for HoyoplayConnector {
@@ -163,6 +223,8 @@ struct Candidate {
     last_played: Option<i64>,
     /// From a standalone (bilibili) launcher rather than HoYoPlay itself.
     standalone: bool,
+    /// HoYoPlay is (or was, when interrupted) downloading this game.
+    downloading: bool,
 }
 
 impl Candidate {
@@ -175,6 +237,7 @@ impl Candidate {
             shortcut_name: None,
             last_played: None,
             standalone: false,
+            downloading: false,
         }
     }
 
@@ -221,6 +284,20 @@ impl Candidate {
         // region; standalone builds are uninstalled from their own launcher.
         if let Some(launcher) = launcher.filter(|_| self.package.is_empty() && !self.standalone) {
             game.uninstall = Some(LaunchSpec::exec(launcher, [format!("--uninstall_game={}", self.biz)]));
+        }
+        let config = game.install_dir.as_deref().and_then(|d| std::fs::read_to_string(d.join("config.ini")).ok());
+        let config = config.unwrap_or_default();
+        let open = launcher.filter(|_| !self.standalone).map(|l| LaunchSpec::exec(l, [format!("--game={}", self.biz)]));
+        if self.downloading || ini_value(&config, "downloading_mode").is_some() {
+            game.update = Some(UpdateState { open: open.clone(), ..UpdateState::new(UpdateStatus::Downloading) });
+        }
+        // Standalone builds have their own version list (and launcher).
+        if let Some(version) = ini_value(&config, "game_version").filter(|_| !self.standalone) {
+            game.update_check = Some(UpdateCheck {
+                installed_version: version.to_string(),
+                feed: UpdateFeed::Hoyoplay { url: region.branches_url().into(), biz: self.biz.clone() },
+                open,
+            });
         }
         if let Some(page) = known.and_then(|k| k.page) {
             let art = vec![ArtRef::PageImage { page: page.into() }];
@@ -296,6 +373,8 @@ struct Record {
     game_shortcut_name: Option<String>,
     #[serde(default)]
     play_status: PlayStatus,
+    #[serde(default)]
+    downloading: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -327,6 +406,7 @@ fn parse_record(json: &str) -> Vec<Candidate> {
             exe: Some(r.game_install_status.game_exe_name.clone()).filter(|s| !s.is_empty()),
             shortcut_name: r.game_shortcut_name.clone(),
             last_played: r.play_status.last_play_time.trim().parse().ok(),
+            downloading: r.downloading,
             ..Candidate::new(&r.game_biz, install)
         })
         .collect()
@@ -371,11 +451,18 @@ fn scan_game_folders(games_dir: &Path) -> Vec<Candidate> {
     out
 }
 
+/// A non-empty `key=value` from a game folder's `config.ini`.
+fn ini_value<'a>(ini: &'a str, key: &str) -> Option<&'a str> {
+    ini.lines()
+        .find_map(|l| l.trim().strip_prefix(key)?.trim_start().strip_prefix('='))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
 /// The game biz from a game folder's `config.ini`, whose `uapc` line is JSON
 /// keyed by biz: `uapc={"hkrpg_global":{"uapc":"..."},"hyp":{"uapc":"..."}}`.
 fn config_game_biz(ini: &str) -> Option<String> {
-    let value = ini.lines().find_map(|l| l.trim().strip_prefix("uapc").map(str::trim_start)?.strip_prefix('='))?;
-    let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(value.trim()).ok()?;
+    let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(ini_value(ini, "uapc")?).ok()?;
     map.keys().find(|k| k.as_str() != "hyp" && known_game(k).is_some()).cloned()
 }
 
@@ -750,5 +837,74 @@ mod tests {
         assert_eq!(g.platform_game_id, "hkrpg_cn");
         assert_eq!(g.subtitle.as_deref(), Some("China · bilibili"));
         assert_eq!(g.uninstall, None);
+    }
+
+    #[test]
+    fn reports_installed_version_and_running_updates() {
+        let fx = Fixture::new("updates");
+        let hsr = fx.game(r"HoYoPlay\games\Star Rail Games", "StarRail.exe");
+        std::fs::write(hsr.join("config.ini"), "[General]\r\ngame_version=4.7.0\r\ndownloading_mode=\r\n").unwrap();
+        let mut rec: serde_json::Value =
+            serde_json::from_str(&record("hkrpg_global", "", &hsr.to_string_lossy(), "StarRail.exe")).unwrap();
+        fx.gamedata("1_1", &[("hkrpg_global", &rec.to_string())]);
+        let open = LaunchSpec::exec(fx.root.join(r"HoYoPlay\launcher.exe"), ["--game=hkrpg_global"]);
+
+        let g = fx.connector(Region::Global).discover_installed().unwrap().games.remove(0);
+        assert_eq!(g.update, None);
+        let check = g.update_check.unwrap();
+        assert_eq!(check.installed_version, "4.7.0");
+        assert_eq!(check.open, Some(open.clone()));
+        let UpdateFeed::Hoyoplay { url, biz } = check.feed;
+        assert_eq!(biz, "hkrpg_global");
+        assert!(url.contains("getGameBranches") && url.contains("launcher_id=VYTpXlbWo8"));
+
+        // HoYoPlay patching the game: its flag, or the game's own downloading_mode.
+        rec["downloading"] = true.into();
+        fx.gamedata("1_1", &[("hkrpg_global", &rec.to_string())]);
+        let g = fx.connector(Region::Global).discover_installed().unwrap().games.remove(0);
+        assert_eq!(g.update, Some(UpdateState { open: Some(open), ..UpdateState::new(UpdateStatus::Downloading) }));
+        rec["downloading"] = false.into();
+        fx.gamedata("1_1", &[("hkrpg_global", &rec.to_string())]);
+        std::fs::write(hsr.join("config.ini"), "[General]\r\ngame_version=4.7.0\r\ndownloading_mode=ldiff\r\n")
+            .unwrap();
+        let g = fx.connector(Region::Global).discover_installed().unwrap().games.remove(0);
+        assert_eq!(g.update.map(|u| u.status), Some(UpdateStatus::Downloading));
+    }
+
+    #[test]
+    fn reads_current_versions_from_branches() {
+        let branch = |biz: &str, tag: &str| serde_json::json!({ "game": { "id": "x", "biz": biz }, "main": { "tag": tag, "diff_tags": [] } });
+        let body = serde_json::json!({ "retcode": 0, "data": { "game_branches": [
+            branch("hkrpg_global", "4.8.0"),
+            branch("bh3_global", "9.1.0"), branch("bh3_global", "9.1.0"),
+            branch("hk4e_global", "7.3.0"), branch("hk4e_global", "7.2.0"),
+            { "game": { "id": "y", "biz": "nap_global" }, "main": null },
+        ]}})
+        .to_string();
+        let versions = latest_versions(&body);
+        assert_eq!(versions.get("hkrpg_global").map(String::as_str), Some("4.8.0"));
+        assert_eq!(versions.get("bh3_global").map(String::as_str), Some("9.1.0"), "regions agree");
+        assert!(!versions.contains_key("hk4e_global"), "regions disagree");
+        assert!(!versions.contains_key("nap_global"));
+        assert!(latest_versions("not json").is_empty());
+        assert!(latest_versions(r#"{"retcode":-1,"data":null}"#).is_empty());
+    }
+
+    #[test]
+    fn standalone_builds_get_no_online_check() {
+        let fx = Fixture::new("standalone-check");
+        let hsr = fx.game("Star Rail bilibili", "StarRail.exe");
+        std::fs::write(hsr.join("config.ini"), "game_version=4.7.0\n").unwrap();
+        let connector = HoyoplayConnector {
+            editions: Some(vec![Edition {
+                region: Region::China,
+                launcher_dir: None,
+                data_dir: None,
+                registry_games: Vec::new(),
+                standalone_games: vec![("hkrpg_cn".into(), hsr)],
+            }]),
+        };
+        let g = connector.discover_installed().unwrap().games.remove(0);
+        assert_eq!(g.update_check, None);
     }
 }

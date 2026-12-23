@@ -1,5 +1,5 @@
 use super::Library;
-use crate::{ArtKind, LaunchSpec, PlatformId, Result, search};
+use crate::{ArtKind, LaunchSpec, PlatformId, Result, UpdateCheck, UpdateState, UpdateStatus, search};
 use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -164,7 +164,8 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
     let mut stmt = conn.prepare(
         "SELECT id, game_id, platform, title, subtitle, installed, owned, install_dir, launch_json,
                 uninstall_json IS NOT NULL, install_json IS NOT NULL, extra_args_json, exe_override,
-                last_played, launched_at, playtime_secs, update_json, platform_game_id, access, installed_at
+                last_played, launched_at, playtime_secs, update_json, platform_game_id, access, installed_at,
+                update_check_json, latest_version
          FROM game_sources
          WHERE installed = 1 OR owned = 1 OR platform = 'manual' OR access IS NOT NULL
          ORDER BY installed DESC, (exe_override IS NOT NULL AND installed = 0) DESC, (id IS (SELECT preferred_source FROM games WHERE games.id = game_sources.game_id)) DESC,
@@ -214,7 +215,11 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
             reported_secs,
             tracked_secs: tracked.tracked,
             sessions: tracked.count,
-            update: r.get::<_, Option<String>>(16)?.and_then(|j| serde_json::from_str(&j).ok()),
+            update: effective_update(
+                r.get::<_, Option<String>>(16)?.and_then(|j| serde_json::from_str(&j).ok()),
+                r.get::<_, Option<String>>(20)?.and_then(|j| serde_json::from_str(&j).ok()),
+                r.get(21)?,
+            ),
         };
         game.installed |= source.installed;
         game.last_played = game.last_played.max(last_played);
@@ -261,4 +266,21 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
 
     // Games with no visible source (uninstalled, not owned) are left out.
     Ok(games.into_values().filter(|g| !g.sources.is_empty()).collect())
+}
+
+/// What the launcher reports locally wins (it knows about running
+/// downloads); otherwise a newer version found online means "available".
+fn effective_update(
+    local: Option<UpdateState>,
+    check: Option<UpdateCheck>,
+    latest: Option<String>,
+) -> Option<UpdateState> {
+    local.or_else(|| {
+        let (check, latest) = (check?, latest?);
+        crate::is_newer_version(&latest, &check.installed_version).then(|| UpdateState {
+            version: Some(latest),
+            open: check.open,
+            ..UpdateState::new(UpdateStatus::Available)
+        })
+    })
 }

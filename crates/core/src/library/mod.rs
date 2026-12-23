@@ -12,6 +12,7 @@
 //! * `sessions`  – play sessions from the tracker, playtime reconciliation
 //! * `stats`     – analytics for the dashboard
 //! * `saves`     – save-backup preferences, backends and sync state
+//! * `updates`   – online update checks and the versions they found
 
 mod accounts;
 mod actions;
@@ -25,6 +26,7 @@ mod saves;
 mod sessions;
 mod settings;
 mod stats;
+mod updates;
 mod views;
 
 #[cfg(test)]

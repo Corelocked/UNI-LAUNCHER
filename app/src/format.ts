@@ -1,3 +1,5 @@
+import type { PlatformId, UpdateState } from "./types";
+
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 export function relativeTime(unixSecs: number | null): string {
@@ -76,12 +78,22 @@ export function bytes(n: number): string {
 }
 
 /** Short status of a game update, e.g. "Updating · 45% of 2.6 GB". */
-export function updateLabel(u: { status: string; downloaded: number | null; total: number | null }): string {
-  const size = u.total ? ` · ${bytes(u.total)}` : "";
+export function updateLabel(u: {
+  status: string;
+  downloaded: number | null;
+  total: number | null;
+  version?: string;
+}): string {
+  const size = u.total ? ` · ${bytes(u.total)}` : u.version ? ` · ${u.version}` : "";
   if (u.status === "downloading" && u.total && u.downloaded != null) {
     return `Updating · ${Math.floor((u.downloaded / u.total) * 100)}% of ${bytes(u.total)}`;
   }
   if (u.status === "downloading") return "Updating…";
   if (u.status === "paused") return `Update paused${size}`;
   return `Update available${size}`;
+}
+
+/** Whether the Update/View button can take the user to this update. */
+export function canOpenUpdate(source: { platform: PlatformId; update: UpdateState | null }): boolean {
+  return source.platform === "steam" || source.update?.open != null;
 }

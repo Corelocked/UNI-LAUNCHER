@@ -71,7 +71,7 @@ export interface SourceView {
   reported_secs: number | null;
   tracked_secs: number;
   sessions: number;
-  /** A pending or running update of this installed copy (Steam). */
+  /** A pending or running update of this installed copy (from the launcher, or found online). */
   update: UpdateState | null;
 }
 
@@ -79,6 +79,10 @@ export interface UpdateState {
   status: "available" | "downloading" | "paused";
   downloaded: number | null;
   total: number | null;
+  /** The version the update brings, when known. */
+  version?: string;
+  /** Present when the launcher can be opened at this update (the Update button works). */
+  open?: unknown;
 }
 
 export interface GameView {

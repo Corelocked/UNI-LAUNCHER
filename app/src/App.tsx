@@ -55,6 +55,7 @@ export function App() {
         await Promise.all([store.refresh(), store.refreshAccounts()]);
       }),
       events.artworkUpdated(() => store.refreshSoon()),
+      events.updatesChecked(() => store.refreshSoon()),
       events.themeChanged((theme) => applyTheme(theme)),
       events.live((live) => {
         store.setLive(live);

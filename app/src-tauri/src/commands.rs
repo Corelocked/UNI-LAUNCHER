@@ -900,6 +900,13 @@ pub async fn source_update(state: State<'_, AppState>, source_id: i64) -> CmdRes
         .flat_map(|g| &g.sources)
         .find(|s| s.id == source_id)
         .ok_or_else(|| Error::NotFound(format!("source {source_id}")))?;
+    // The connector's own target (e.g. HoYoPlay on the game's page) first.
+    if let Some(open) = source.update.as_ref().and_then(|u| u.open.clone()) {
+        // The launcher may raise a UAC prompt; keep that off the async runtime.
+        return tokio::task::spawn_blocking(move || ugl_core::launch::run(&open))
+            .await
+            .map_err(|e| Error::Task(e.to_string()))?;
+    }
     match source.platform {
         // Steam's Downloads page: the queued update, with its Update/Resume button.
         PlatformId::Steam => open::that_detached("steam://open/downloads").map_err(Error::from),

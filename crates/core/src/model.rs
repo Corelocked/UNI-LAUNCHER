@@ -184,6 +184,10 @@ pub struct DiscoveredGame {
     /// A pending or running game update, when the launcher records it locally.
     #[serde(default)]
     pub update: Option<UpdateState>,
+    /// Where to look online for a newer version (launchers that only know
+    /// about updates after asking their server).
+    #[serde(default)]
+    pub update_check: Option<UpdateCheck>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +205,53 @@ pub struct UpdateState {
     /// Bytes downloaded so far / to download in total, when known.
     pub downloaded: Option<u64>,
     pub total: Option<u64>,
+    /// The version the update brings, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Opens the launcher where the update can be started or watched. `None`
+    /// means the platform's default place (Steam's Downloads page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<LaunchSpec>,
+}
+
+impl UpdateState {
+    pub fn new(status: UpdateStatus) -> Self {
+        Self { status, downloaded: None, total: None, version: None, open: None }
+    }
+}
+
+/// How to find out online whether a newer version of an installed game is
+/// out, for launchers that record nothing locally until they check
+/// themselves. Connectors stay offline; the app's update worker resolves it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateCheck {
+    /// The version installed now, as the launcher records it.
+    pub installed_version: String,
+    pub feed: UpdateFeed,
+    /// Opens the launcher where the update can be started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<LaunchSpec>,
+}
+
+/// A public, sign-in free source of a launcher's current game versions.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UpdateFeed {
+    /// HoYoPlay's game-branches API (`getGameBranches`), the same list the
+    /// launcher itself checks; `biz` names the game in it.
+    Hoyoplay { url: String, biz: String },
+}
+
+/// Whether dotted version `latest` is newer than `installed` (`4.8.0` >
+/// `4.7.0`). Versions that aren't plain numbers never count as newer: a false
+/// "update available" is worse than a missed one.
+pub fn is_newer_version(latest: &str, installed: &str) -> bool {
+    let parse = |v: &str| v.trim().split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<_>>>();
+    let (Some(mut a), Some(mut b)) = (parse(latest), parse(installed)) else { return false };
+    let len = a.len().max(b.len());
+    a.resize(len, 0);
+    b.resize(len, 0);
+    a > b
 }
 
 impl DiscoveredGame {
@@ -219,6 +270,23 @@ impl DiscoveredGame {
             art: ArtHints::default(),
             process: ProcessHints::default(),
             update: None,
+            update_check: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn compares_dotted_versions() {
+        assert!(is_newer_version("4.8.0", "4.7.0"));
+        assert!(is_newer_version("4.10", "4.9.5"));
+        assert!(is_newer_version("4.8.0.1", "4.8"));
+        assert!(!is_newer_version("4.8", "4.8.0"));
+        assert!(!is_newer_version("4.7.0", "4.8.0"));
+        assert!(!is_newer_version("4.8.0-beta", "4.7.0"), "unparsable never counts");
+        assert!(!is_newer_version("", "4.7.0"));
     }
 }

@@ -16,5 +16,8 @@ pub mod util;
 
 pub use connector::{Capabilities, ClientApp, Discovery, PlatformConnector, Support, WatchDir};
 pub use error::{Error, Result};
-pub use model::{ArtHints, ArtKind, ArtRef, DiscoveredGame, LaunchSpec, ProcessHints, UpdateState, UpdateStatus};
+pub use model::{
+    ArtHints, ArtKind, ArtRef, DiscoveredGame, LaunchSpec, ProcessHints, UpdateCheck, UpdateFeed, UpdateState,
+    UpdateStatus, is_newer_version,
+};
 pub use platform::PlatformId;

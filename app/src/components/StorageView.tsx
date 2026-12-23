@@ -1,7 +1,7 @@
 import { ask } from "../dialogs";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 import { api } from "../api";
-import { bytes, placeholderArt, relativeTime, updateLabel } from "../format";
+import { bytes, canOpenUpdate, placeholderArt, relativeTime, updateLabel } from "../format";
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
 import type { GameView, PlatformId, SourceView } from "../types";
@@ -303,12 +303,14 @@ export function StorageView() {
                           </span>
                         </Show>
                       </div>
-                      <button
-                        class={u().status === "downloading" ? "btn" : "btn btn-primary"}
-                        onClick={() => store.act(() => api.update(source.id))}
-                      >
-                        {u().status === "downloading" ? "View in Steam" : "Update"}
-                      </button>
+                      <Show when={canOpenUpdate(source)}>
+                        <button
+                          class={u().status === "downloading" ? "btn" : "btn btn-primary"}
+                          onClick={() => store.act(() => api.update(source.id))}
+                        >
+                          {u().status === "downloading" ? `View in ${PLATFORMS[source.platform].name}` : "Update"}
+                        </button>
+                      </Show>
                     </div>
                   );
                 }}

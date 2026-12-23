@@ -5,6 +5,7 @@ mod activity;
 mod commands;
 mod desktop;
 mod export;
+mod game_updates;
 mod icons;
 mod saves;
 mod services;

@@ -152,6 +152,7 @@ export const events = {
   accountsSynced: (h: (r: AccountSyncReport[]) => void) =>
     listen<AccountSyncReport[]>("accounts://synced", (e) => h(e.payload)),
   artworkUpdated: (h: () => void) => listen<number>("artwork://updated", () => h()),
+  updatesChecked: (h: () => void) => listen("library://updates-checked", () => h()),
   themeChanged: (h: (t: Theme) => void) => listen<Theme>("theme://changed", (e) => h(e.payload)),
   themesListed: (h: () => void) => listen("theme://list-changed", () => h()),
   live: (h: (l: LiveSession[]) => void) => listen<LiveSession[]>("tracker://live", (e) => h(e.payload)),

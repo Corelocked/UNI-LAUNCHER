@@ -222,7 +222,7 @@ fn update_state(flags: u32, downloaded: Option<u64>, total: Option<u64>) -> Opti
         return None;
     };
     let total = total.filter(|&t| t > 0);
-    Some(UpdateState { status, downloaded: total.and(downloaded), total })
+    Some(UpdateState { downloaded: total.and(downloaded), total, ..UpdateState::new(status) })
 }
 
 fn is_installed(flags: u32, dir_exists: bool) -> bool {

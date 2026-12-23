@@ -4,7 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import { Portal } from "solid-js/web";
 import { api, joinArgs, splitArgs } from "../api";
 import { useClock } from "../clock";
-import { duration, elapsed, placeholderArt, relativeTime, updateLabel } from "../format";
+import { canOpenUpdate, duration, elapsed, placeholderArt, relativeTime, updateLabel } from "../format";
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
 import type { GameView, SourceView } from "../types";
@@ -299,11 +299,13 @@ export function DetailPanel(props: { game: GameView }) {
                         </Show>
                         <span class="muted">
                           {u().status === "downloading"
-                            ? "Downloading in Steam…"
-                            : "Open Steam Downloads to start this update."}
+                            ? `Downloading in ${PLATFORMS[s().platform].name}…`
+                            : s().platform === "steam"
+                              ? "Open Steam Downloads to start this update."
+                              : `Open ${PLATFORMS[s().platform].name} to start this update.`}
                         </span>
                       </div>
-                      <Show when={s().platform === "steam"}>
+                      <Show when={canOpenUpdate(s())}>
                         <button class="btn" onClick={() => store.act(() => api.update(s().id))}>
                           {u().status === "downloading" ? "View" : "Update"}
                         </button>

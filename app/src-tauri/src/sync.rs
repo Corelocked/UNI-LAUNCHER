@@ -3,7 +3,9 @@
 //! * install folders are watched, so installs/uninstalls/updates rescan in seconds;
 //! * linked accounts are re-synced every so often and when the window comes
 //!   back into focus after a while (new purchases and claimed free games);
-//! * opening a store page schedules follow-up syncs for the claim/purchase.
+//! * opening a store page schedules follow-up syncs for the claim/purchase;
+//! * scans are followed by online update checks for launchers that need them
+//!   (see `game_updates`).
 //!
 //! Everything goes through one lock, so scans never overlap.
 
@@ -18,6 +20,7 @@ use ugl_core::util::unix_now;
 use ugl_core::{PlatformConnector, WatchDir};
 
 use crate::commands::EVENT_ACCOUNTS_SYNCED;
+use crate::game_updates::GameUpdates;
 use crate::{AppState, EVENT_SCAN_FINISHED, tray};
 
 /// Account sync cadence while the app runs.
@@ -39,6 +42,7 @@ pub struct LibrarySync {
     events: mpsc::UnboundedSender<()>,
     events_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<()>>>,
     follow_up_gen: AtomicU64,
+    updates: Arc<GameUpdates>,
 }
 
 impl LibrarySync {
@@ -52,6 +56,7 @@ impl LibrarySync {
             events: tx,
             events_rx: std::sync::Mutex::new(Some(rx)),
             follow_up_gen: AtomicU64::new(0),
+            updates: Arc::default(),
         })
     }
 
@@ -62,7 +67,7 @@ impl LibrarySync {
     /// Local scan + account sync + artwork (startup and the Rescan button).
     pub async fn refresh_all(&self, app: &AppHandle) -> ugl_core::Result<Vec<PlatformScan>> {
         let _guard = self.lock.lock().await;
-        let report = self.scan_locked(app).await?;
+        let report = self.scan_locked(app, true).await?;
         self.sync_locked(app).await?;
         Ok(report)
     }
@@ -79,16 +84,19 @@ impl LibrarySync {
 
     pub async fn scan_local(&self, app: &AppHandle) -> ugl_core::Result<()> {
         let _guard = self.lock.lock().await;
-        self.scan_locked(app).await?;
+        self.scan_locked(app, false).await?;
         Ok(())
     }
 
-    async fn scan_locked(&self, app: &AppHandle) -> ugl_core::Result<Vec<PlatformScan>> {
+    /// `check_updates_now` skips the online update check's rate limit (the
+    /// Rescan button); otherwise it runs only if the last one is old.
+    async fn scan_locked(&self, app: &AppHandle, check_updates_now: bool) -> ugl_core::Result<Vec<PlatformScan>> {
         let state = app.state::<AppState>();
         let report = state.library.scan().await?;
         let _ = app.emit(EVENT_SCAN_FINISHED, &report);
         state.activity.retarget().await;
         state.artwork.kick(app);
+        self.updates.kick(app, check_updates_now);
         tray::refresh(app);
         self.rewatch(app).await;
         Ok(report)
@@ -110,7 +118,7 @@ impl LibrarySync {
     /// can't be watched, such as Xbox).
     async fn background_refresh(&self, app: &AppHandle) {
         let _guard = self.lock.lock().await;
-        if let Err(e) = self.scan_locked(app).await {
+        if let Err(e) = self.scan_locked(app, false).await {
             tracing::warn!("background scan failed: {e}");
         }
         if let Err(e) = self.sync_locked(app).await {
@@ -195,7 +203,7 @@ impl LibrarySync {
                     }
                     last_scan = tokio::time::Instant::now();
                     let _guard = this.lock.lock().await;
-                    if let Err(e) = this.scan_locked(&app).await {
+                    if let Err(e) = this.scan_locked(&app, false).await {
                         tracing::warn!("rescan after install change failed: {e}");
                     }
                 }

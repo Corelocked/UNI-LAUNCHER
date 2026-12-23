@@ -80,7 +80,7 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 | Ubisoft Connect | ✅ Registry | — | ✅ via Ubisoft Connect | |
 | Battle.net | ✅ Registry | — | ✅ via Battle.net | Unknown products open the Battle.net app |
 | Amazon Games | ✅ Local database (read-only) | — | ✅ via Amazon Games | |
-| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd and more; Windows asks for admin as with HoYoPlay |
+| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd and more; update alerts from HoYoPlay's version list; Windows asks for admin as with HoYoPlay |
 | Kuro Games | ✅ Registry & launcher files | — | ✅ Game executable | Wuthering Waves (global, China) and Punishing: Gray Raven; Windows asks for admin |
 | Gryphline / Hypergryph | ✅ Launcher folders | — | ⚠️ Opens the launcher on the game | Arknights: Endfield; the game only starts from its own launcher |
 | Infold Games | ✅ Registry & launcher files | — | ⚠️ Opens the Infold launcher | Infinity Nikki (global, China) |

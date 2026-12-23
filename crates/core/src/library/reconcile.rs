@@ -109,7 +109,7 @@ fn apply(tx: &Transaction<'_>, platform: PlatformId, games: &[DiscoveredGame], n
     for id in stale {
         tx.execute(&format!("UPDATE game_sources SET {column} = 0 WHERE id = ?1"), [id])?;
         if column == "installed" {
-            tx.execute("UPDATE game_sources SET update_json = NULL WHERE id = ?1", [id])?;
+            tx.execute("UPDATE game_sources SET update_json = NULL, update_check_json = NULL WHERE id = ?1", [id])?;
         }
     }
     Ok(())
@@ -137,7 +137,7 @@ fn update_source(
                     playtime_reported_at = CASE WHEN ?8 IS NOT NULL AND ?8 IS NOT playtime_secs
                         THEN ?9 ELSE playtime_reported_at END,
                     playtime_secs = COALESCE(?8, playtime_secs), last_seen = ?9, process_json = ?11,
-                    update_json = ?12
+                    update_json = ?12, update_check_json = ?13
                  WHERE id = ?10",
                 params![
                     game.title,
@@ -151,7 +151,8 @@ fn update_source(
                     now,
                     source_id,
                     process_json(game)?,
-                    update_json(game)?
+                    update_json(game)?,
+                    update_check_json(game)?
                 ],
             )?;
             // MAX(0, NULL->0) leaves 0 for never-played; store NULL instead.
@@ -230,9 +231,9 @@ pub(crate) fn insert_source(
     tx.execute(
         "INSERT INTO game_sources (game_id, platform, platform_game_id, title, subtitle, installed, owned, install_dir,
             launch_json, uninstall_json, install_json, last_played, playtime_secs, last_seen,
-            playtime_reported_at, process_json, update_json)
+            playtime_reported_at, process_json, update_json, update_check_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-            CASE WHEN ?13 IS NULL THEN NULL ELSE ?14 END, ?15, ?16)",
+            CASE WHEN ?13 IS NULL THEN NULL ELSE ?14 END, ?15, ?16, ?17)",
         params![
             game_id,
             platform.as_str(),
@@ -249,7 +250,8 @@ pub(crate) fn insert_source(
             game.playtime_secs,
             now,
             process_json(game)?,
-            if installed { update_json(game)? } else { None }
+            if installed { update_json(game)? } else { None },
+            if installed { update_check_json(game)? } else { None }
         ],
     )?;
     Ok(tx.last_insert_rowid())
@@ -257,6 +259,10 @@ pub(crate) fn insert_source(
 
 fn update_json(game: &DiscoveredGame) -> Result<Option<String>> {
     Ok(game.update.as_ref().map(serde_json::to_string).transpose()?)
+}
+
+fn update_check_json(game: &DiscoveredGame) -> Result<Option<String>> {
+    Ok(game.update_check.as_ref().map(serde_json::to_string).transpose()?)
 }
 
 fn process_json(game: &DiscoveredGame) -> Result<Option<String>> {

@@ -413,3 +413,53 @@ async fn save_prefs_backends_and_sync_state() {
     assert_eq!(removed.secret_ref.as_deref(), Some("saves:secret:x"));
     assert!(lib.save_backends().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn online_update_checks_flag_newer_versions() {
+    use crate::{UpdateCheck, UpdateFeed, UpdateState, UpdateStatus};
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let open = LaunchSpec::Uri { uri: "test://open".into() };
+    let with_version = |installed: &str| {
+        let mut g = game("hsr", "Honkai: Star Rail");
+        g.update_check = Some(UpdateCheck {
+            installed_version: installed.into(),
+            feed: UpdateFeed::Hoyoplay { url: "https://example.test/branches".into(), biz: "hkrpg_global".into() },
+            open: Some(open.clone()),
+        });
+        g
+    };
+    apply(&mut conn, PlatformId::Hoyoplay, &[with_version("4.7.0")], false);
+    let lib = library(conn, vec![]);
+    let checks = lib.update_checks().await.unwrap();
+    assert_eq!(checks.len(), 1);
+    let id = checks[0].0;
+    assert_eq!(lib.list().await.unwrap()[0].sources[0].update, None, "nothing known online yet");
+
+    assert!(lib.set_latest_versions(vec![(id, "4.8.0".into())]).await.unwrap());
+    assert!(!lib.set_latest_versions(vec![(id, "4.8.0".into())]).await.unwrap(), "unchanged");
+    let update = lib.list().await.unwrap()[0].sources[0].update.clone().unwrap();
+    assert_eq!(update.status, UpdateStatus::Available);
+    assert_eq!(update.version.as_deref(), Some("4.8.0"));
+    assert_eq!(update.open, Some(open.clone()));
+
+    // A download the launcher reports locally wins over the online result.
+    let mut downloading = with_version("4.7.0");
+    downloading.update = Some(UpdateState::new(UpdateStatus::Downloading));
+    lib.with_db(move |c| {
+        apply(c, PlatformId::Hoyoplay, &[downloading], false);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(lib.list().await.unwrap()[0].sources[0].update.as_ref().unwrap().status, UpdateStatus::Downloading);
+
+    // Once patched, the same online version is no longer an update.
+    let patched = with_version("4.8.0");
+    lib.with_db(move |c| {
+        apply(c, PlatformId::Hoyoplay, &[patched], false);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(lib.list().await.unwrap()[0].sources[0].update, None);
+}
