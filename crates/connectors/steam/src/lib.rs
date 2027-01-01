@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use ugl_core::connector::{
     Capabilities, ClientApp, Discovery, LaunchGranularity, PlatformConnector, Support, WatchDir,
 };
-use ugl_core::{ArtHints, ArtRef, DiscoveredGame, LaunchSpec, PlatformId, Result, UpdateState, UpdateStatus};
+use ugl_core::{ArtHints, ArtRef, DiscoveredGame, Error, LaunchSpec, PlatformId, Result, UpdateState, UpdateStatus};
 
 /// App IDs that are installed like games but are runtimes or tools.
 pub(crate) const NON_GAME_APPIDS: &[u32] = &[
@@ -71,6 +71,21 @@ impl PlatformConnector for SteamConnector {
             .into_iter()
             .map(|l| WatchDir::new(l.join("steamapps"), &["acf", "vdf"]))
             .collect()
+    }
+
+    fn update_progress(&self, platform_game_id: &str, install_dir: &Path) -> Result<Option<UpdateState>> {
+        // <library>/steamapps/common/<game> → <library>/steamapps
+        let steamapps = install_dir
+            .parent()
+            .and_then(Path::parent)
+            .filter(|_| !platform_game_id.is_empty() && platform_game_id.bytes().all(|b| b.is_ascii_digit()));
+        let steamapps = steamapps.ok_or_else(|| Error::NotFound(format!("Steam app {platform_game_id}")))?;
+        let path = steamapps.join(format!("appmanifest_{platform_game_id}.acf"));
+        let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
+        // Steam may be halfway through writing it; the next poll gets it whole.
+        let doc = vdf::parse(&text).map_err(|e| Error::parse("Steam manifest", e))?;
+        let app = doc.get("AppState").ok_or_else(|| Error::parse("Steam manifest", "missing AppState"))?;
+        Ok(manifest_update(app))
     }
 
     fn discover_installed(&self) -> Result<Discovery> {
@@ -172,9 +187,14 @@ fn read_manifest(
     game.install = Some(LaunchSpec::Uri { uri: format!("steam://install/{appid}") });
     game.art = art_hints(Some(root), appid);
     game.last_played = app.str("LastPlayed").and_then(|s| s.parse::<i64>().ok()).filter(|&t| t > 0);
-    let bytes = |key: &str| app.str(key).and_then(|s| s.parse::<u64>().ok());
-    game.update = update_state(flags, bytes("BytesDownloaded"), bytes("BytesToDownload"));
+    game.update = manifest_update(app);
     Ok(Some(game))
+}
+
+fn manifest_update(app: &vdf::Vdf) -> Option<UpdateState> {
+    let number = |key: &str| app.str(key).and_then(|s| s.parse::<u64>().ok());
+    let flags = number("StateFlags").and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
+    update_state(flags, number("BytesDownloaded"), number("BytesToDownload"))
 }
 
 /// Artwork origins for an app: Steam's local 2× cache first (offline, HD), then

@@ -4,7 +4,7 @@
 
 # Uni Launcher
 
-**One library for all your PC games.** Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, HoYoPlay, Wuthering Waves, Arknights: Endfield, Infinity Nikki, itch.io, Riot, Xbox, Minecraft, CurseForge and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
+**One library for all your PC games.** Steam, Epic Games, GOG, EA app, Ubisoft Connect, Battle.net, Amazon Games, HoYoPlay, Wuthering Waves, Arknights: Endfield, Infinity Nikki, itch.io, Riot, Xbox, Minecraft, CurseForge, Modrinth App, Prism Launcher, MultiMC, ATLauncher, GDLauncher, FTB App, Technic and Polyfrost OneClient in a single fast, native app, with playtime stats, Discord Rich Presence, save backups, themes and free-game alerts.
 
 Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
@@ -21,7 +21,8 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 - **Same game on several stores?** Copies are grouped into one entry with a source picker; merge or split entries by hand when needed.
 - **Search, favorites, collections, hidden games**, filters by launcher, and list / covers / tiles layouts.
 - **Launch, install, uninstall, open folder**, custom launch arguments, executable overrides, and non-store games you add yourself.
-- **Steam updates:** see when a game has an update waiting or downloading (with progress), and jump to Steam's Downloads page.
+- **Game updates:** Honkai: Star Rail and Genshin Impact update right inside Uni Launcher, with progress, pause and resume (an unofficial feature that asks before each update). Steam downloads show live progress here; Steam itself still has to start them.
+- **Skip the store's launcher:** GOG, itch.io, Amazon and Epic games that can run on their own start directly. Turn it off in **Settings → General**, or per game under **Launch options** (the store's cloud saves, achievements and overlay don't run on a direct start).
 - **Tray icon** with recent games and quick launch. Set the Windows startup mode, global shortcut and opening page in **Settings → General**. If another app has claimed the shortcut, choose **Retry** after releasing it.
 - **Searchable settings.** Press Ctrl+F inside Settings to find a section. **Library** controls the Home shelf, default filters, sorting and All games layout. **Controller** controls Big Picture button prompts, vibration, repeat speed and whether the window stays open while playing. **Store & alerts** controls pricing region, background refresh, Epic giveaways and desktop notifications.
 - **Preferred copies.** Star a copy under **Play using** in game details to make it the default across Home, Library, Quick launch and the tray. Installed copies take priority.
@@ -39,7 +40,7 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
 ### Artwork
 - Landscape key art, covers and logos fetched automatically and cached as optimized WebP.
-- Minecraft versions use the same art as OneClient (read from OneClient's local cache).
+- Minecraft modpacks use the pack's own art. Plain versions use the same art as OneClient (read from OneClient's local cache).
 - **Custom artwork:** replace any game's landscape, cover or logo with your own image. Recommended sizes are shown in the editor:
 
   | Slot | Recommended | Minimum | Used for |
@@ -75,26 +76,32 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 |---|---|---|---|---|
 | Steam | ✅ Local files | ✅ Official Web API (your key) | ✅ | Update status and progress |
 | Epic Games | ✅ Local files | ⚠️ Opt-in, unofficial | ✅ | Off by default |
-| GOG | ✅ Registry (Galaxy & offline installers) | — | ✅ via GOG Galaxy, or directly | DRM-free games start without Galaxy |
+| GOG | ✅ Registry (Galaxy & offline installers) | ✅ Galaxy's local database (read-only) | ✅ Directly, or via GOG Galaxy | Owned games need Galaxy installed |
 | EA app | ✅ Install manifests | — | ✅ Game executable | EA games hand off to the EA app themselves |
 | Ubisoft Connect | ✅ Registry | — | ✅ via Ubisoft Connect | |
 | Battle.net | ✅ Registry | — | ✅ via Battle.net | Unknown products open the Battle.net app |
-| Amazon Games | ✅ Local database (read-only) | — | ✅ via Amazon Games | |
-| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd and more; update alerts from HoYoPlay's version list; Windows asks for admin as with HoYoPlay |
+| Amazon Games | ✅ Local database (read-only) | — | ✅ via Amazon Games, or directly | Direct only when the game needs no Amazon sign-in |
+| HoYoPlay (global & China) | ✅ Local launcher data (read-only) | — | ✅ Game executable | Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd and more; update alerts from HoYoPlay's version list; in-app updates for Star Rail and Genshin; Windows asks for admin as with HoYoPlay |
 | Kuro Games | ✅ Registry & launcher files | — | ✅ Game executable | Wuthering Waves (global, China) and Punishing: Gray Raven; Windows asks for admin |
 | Gryphline / Hypergryph | ✅ Launcher folders | — | ⚠️ Opens the launcher on the game | Arknights: Endfield; the game only starts from its own launcher |
 | Infold Games | ✅ Registry & launcher files | — | ⚠️ Opens the Infold launcher | Infinity Nikki (global, China) |
-| itch.io | ✅ Local database (read-only) | — | ✅ via the itch app | Playtime and covers from itch |
+| itch.io | ✅ Local database (read-only) | ✅ Local database (read-only) | ✅ via the itch app, or directly | Playtime and covers from itch; its sandbox setting is respected |
 | Riot Games | ✅ Local files | — | ✅ via Riot Client | Never touches Vanguard or game files |
 | Xbox / Microsoft Store | ✅ Installed packages | — | ✅ | |
 | Minecraft (Java & Bedrock) | ✅ | — | ✅ | |
 | CurseForge | ✅ Modpack instances | — | ✅ | |
 | Polyfrost OneClient | ✅ Downloaded instances | — | ✅ | Instances not downloaded yet are hidden |
+| Modrinth App | ✅ Local database (read-only) | — | ✅ | Older app versions only open the app |
+| Prism Launcher / MultiMC | ✅ Instance folders | — | ✅ | MultiMC is looked for in the usual folders |
+| ATLauncher | ✅ Instance folders | — | ✅ | |
+| FTB App | ✅ Instance folders | — | ✅ via the FTB App | |
+| GDLauncher | ✅ Instance folders | — | ⚠️ Opens GDLauncher | No supported way to start one instance |
+| Technic | ✅ Installed packs | — | ⚠️ Opens the Technic Launcher | No supported way to start one pack |
 
 **Ground rules this app follows:**
 - No credentials are ever stored in plain text: API keys and tokens live in the Windows Credential Manager (via [`keyring`](https://crates.io/crates/keyring)).
 - No scraping of signed-in pages and no automation of other apps' UIs. Integrations use official APIs, local install records, and documented URL schemes.
-- Anything unofficial (e.g. Epic ownership sync, Epic's free-games feed) is clearly labeled and **off until you turn it on**.
+- Anything unofficial (e.g. Epic ownership sync, Epic's free-games feed) is clearly labeled and **off until you turn it on**. In-app game updates ask before every update, download only from the game's official servers and verify every file.
 - Nothing that could interfere with anti-cheat. Games are always started through their own launcher or executable.
 - No telemetry. The app only talks to the services you use (store APIs, artwork sources, your backup storage).
 
@@ -168,9 +175,10 @@ app/                  Tauri app
   src-tauri/          App shell: commands, background services, tray, themes
 crates/
   core/               Library model, SQLite database, connector traits, launching
-  connectors/         steam, epic, gog, ea, ubisoft, battlenet, amazon, hoyoplay, kuro, gryphline, infold, itch, riot, xbox, minecraft, curseforge, oneclient
+  connectors/         steam, epic, gog, ea, ubisoft, battlenet, amazon, hoyoplay, kuro, gryphline, infold, itch, riot, xbox, minecraft, curseforge, oneclient, minecraft-clients
   artwork/            Artwork fetching, resizing and WebP cache
   store/              Steam/Epic store lists and free-game promotions
+  updater/            In-app game updates: HoYoPlay builds, verification, resume
   tracker/            Running-game detection and idle time
   discord/            Discord Rich Presence over local IPC
   saves/              Save-game backup: manifest, snapshots, encryption, storage backends
@@ -194,7 +202,7 @@ Adding a launcher means implementing the `PlatformConnector` trait in `crates/co
 
 ## Disclaimer
 
-Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, GOG, Electronic Arts, Ubisoft, Blizzard Entertainment, Amazon, HoYoverse/Cognosphere/miHoYo, Kuro Games, Hypergryph/Gryphline, Infold/Papergames, itch.io, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost or Discord. All game names, artwork and trademarks belong to their respective owners.
+Uni Launcher is an independent project and is not affiliated with or endorsed by Valve, Epic Games, GOG, Electronic Arts, Ubisoft, Blizzard Entertainment, Amazon, HoYoverse/Cognosphere/miHoYo, Kuro Games, Hypergryph/Gryphline, Infold/Papergames, itch.io, Riot Games, Microsoft, Mojang, Overwolf/CurseForge, Polyfrost, Modrinth, Prism Launcher, MultiMC, ATLauncher, GDLauncher, Feed The Beast, Technic or Discord. All game names, artwork and trademarks belong to their respective owners.
 
 ## License
 

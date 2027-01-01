@@ -20,7 +20,7 @@ use ugl_core::util::unix_now;
 use ugl_core::{PlatformConnector, WatchDir};
 
 use crate::commands::EVENT_ACCOUNTS_SYNCED;
-use crate::game_updates::GameUpdates;
+use crate::game_updates::{EVENT_UPDATES_CHECKED, GameUpdates};
 use crate::{AppState, EVENT_SCAN_FINISHED, tray};
 
 /// Account sync cadence while the app runs.
@@ -29,6 +29,10 @@ const SYNC_EVERY: Duration = Duration::from_secs(45 * 60);
 const FOCUS_STALE_SECS: i64 = 10 * 60;
 /// File events settle for this long before a rescan (Steam writes manifests in bursts).
 const SETTLE: Duration = Duration::from_secs(4);
+/// A running download keeps writing manifests: don't wait for quiet forever.
+const MAX_SETTLE: Duration = Duration::from_secs(12);
+/// How often running launcher downloads are read for the progress display.
+const PROGRESS_EVERY: Duration = Duration::from_secs(3);
 /// At most one watcher-triggered scan per this interval (downloads touch manifests constantly).
 const MIN_SCAN_GAP: Duration = Duration::from_secs(20);
 /// Follow-up account syncs after a store page was opened.
@@ -185,13 +189,14 @@ impl LibrarySync {
                 let mut last_scan = tokio::time::Instant::now() - MIN_SCAN_GAP;
                 while rx.recv().await.is_some() {
                     // Settle: keep waiting while events keep coming.
+                    let first = tokio::time::Instant::now();
                     loop {
                         tokio::time::sleep(SETTLE).await;
                         let mut more = false;
                         while rx.try_recv().is_ok() {
                             more = true;
                         }
-                        if !more {
+                        if !more || first.elapsed() >= MAX_SETTLE {
                             break;
                         }
                     }
@@ -209,6 +214,20 @@ impl LibrarySync {
                 }
             });
         }
+
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PROGRESS_EVERY).await;
+                match poll_downloads(&handle).await {
+                    Ok(true) => {
+                        let _ = handle.emit(EVENT_UPDATES_CHECKED, ());
+                    }
+                    Ok(false) => {}
+                    Err(e) => tracing::debug!("reading download progress failed: {e}"),
+                }
+            }
+        });
 
         let (this, app) = (Arc::clone(self), app.clone());
         tauri::async_runtime::spawn(async move {
@@ -256,4 +275,20 @@ impl LibrarySync {
             }
         });
     }
+}
+
+/// Re-read the state of updates that launchers are downloading right now.
+/// Returns whether anything changed; costs one query when nothing downloads.
+async fn poll_downloads(app: &AppHandle) -> ugl_core::Result<bool> {
+    let state = app.state::<AppState>();
+    let mut changed = false;
+    for (source_id, platform, game_id, dir) in state.library.downloading().await? {
+        let Some(connector) = state.connectors.iter().find(|c| c.id() == platform).cloned() else { continue };
+        let read = tokio::task::spawn_blocking(move || connector.update_progress(&game_id, &dir)).await;
+        // Launchers without live progress keep what the last scan found.
+        if let Ok(Ok(update)) = read {
+            changed |= state.library.set_update_state(source_id, update).await?;
+        }
+    }
+    Ok(changed)
 }

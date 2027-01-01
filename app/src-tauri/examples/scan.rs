@@ -16,6 +16,13 @@ fn main() {
         Arc::new(ugl_minecraft::MinecraftConnector::default()),
         Arc::new(ugl_curseforge::CurseForgeConnector::default()),
         Arc::new(ugl_oneclient::OneClientConnector::default()),
+        Arc::new(ugl_minecraft_clients::ModrinthConnector::default()),
+        Arc::new(ugl_minecraft_clients::PrismConnector::default()),
+        Arc::new(ugl_minecraft_clients::MultimcConnector::default()),
+        Arc::new(ugl_minecraft_clients::AtlauncherConnector::default()),
+        Arc::new(ugl_minecraft_clients::GdlauncherConnector::default()),
+        Arc::new(ugl_minecraft_clients::FtbConnector::default()),
+        Arc::new(ugl_minecraft_clients::TechnicConnector::default()),
         Arc::new(ugl_gog::GogConnector::default()),
         Arc::new(ugl_ea::EaConnector::default()),
         Arc::new(ugl_ubisoft::UbisoftConnector::default()),
@@ -39,12 +46,16 @@ fn main() {
                     d.games.len(),
                     started.elapsed()
                 );
+                if let Some(owned) = &d.owned {
+                    println!("  {} owned", owned.len());
+                }
                 for g in &d.games {
                     println!(
-                        "  {:<42} {:<40} {}",
+                        "  {:<42} {:<40} {}{}",
                         g.title,
                         g.subtitle.as_deref().unwrap_or(""),
-                        serde_json::to_string(&g.launch).unwrap()
+                        serde_json::to_string(&g.launch).unwrap(),
+                        if g.direct.is_some() { " [direct]" } else { "" }
                     );
                 }
                 for w in &d.warnings {

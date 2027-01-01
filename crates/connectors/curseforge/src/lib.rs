@@ -15,7 +15,7 @@ use time::format_description::well_known::Rfc3339;
 use ugl_core::connector::{
     Capabilities, ClientApp, Discovery, LaunchGranularity, PlatformConnector, Support, WatchDir,
 };
-use ugl_core::{ArtHints, ArtRef, DiscoveredGame, LaunchSpec, PlatformId, Result};
+use ugl_core::{ArtRef, DiscoveredGame, LaunchSpec, PlatformId, Result};
 
 #[derive(Debug, Default)]
 pub struct CurseForgeConnector {
@@ -24,7 +24,7 @@ pub struct CurseForgeConnector {
 
 impl PlatformConnector for CurseForgeConnector {
     fn client_app(&self) -> Option<ClientApp> {
-        let exe = ugl_core::util::protocol_handler_exe("curseforge")?;
+        let exe = client_exe()?;
         // The Overwolf-hosted app: its exe carries Overwolf's icon, but the
         // package folder holds CurseForge's own.
         let own_icon = exe.parent().map(|d| d.join("icon.ico")).filter(|p| p.is_file());
@@ -58,7 +58,7 @@ impl PlatformConnector for CurseForgeConnector {
     fn discover_installed(&self) -> Result<Discovery> {
         let instances = self.instances_dir.clone().or_else(default_instances_dir).filter(|d| d.is_dir());
         let mut discovery =
-            Discovery { client_found: protocol_registered() || instances.is_some(), ..Default::default() };
+            Discovery { client_found: client_exe().is_some() || instances.is_some(), ..Default::default() };
         let Some(dir) = instances else {
             return Ok(discovery);
         };
@@ -119,17 +119,15 @@ fn parse_instance(text: &str, folder: &Path) -> std::result::Result<DiscoveredGa
     // instance folder as --gameDir; that is how the tracker tells packs apart.
     game.process.jvm_game_dirs.push(folder.to_path_buf());
     game.subtitle = Some(subtitle(inst.game_version.as_deref(), inst.base_mod_loader.and_then(|l| l.name).as_deref()));
-    let mut art = minecraft_art(inst.game_version.clone());
-    let mut cover = Vec::new();
-    if let Some(p) = inst.profile_image_path.filter(|p| !p.is_empty()) {
-        cover.push(ArtRef::File { path: PathBuf::from(p) });
+    // The modpack's own image beats the version's art in both slots.
+    let mut own = Vec::new();
+    if let Some(path) = inst.profile_image_path.map(|p| folder.join(p)).filter(|p| p.is_file()) {
+        own.push(ArtRef::File { path });
     }
     if let Some(url) = inst.installed_modpack.and_then(|m| m.thumbnail_url).filter(|u| u.starts_with("https://")) {
-        cover.push(ArtRef::Url { url });
+        own.push(ArtRef::Url { url });
     }
-    cover.append(&mut art.cover);
-    art.cover = cover;
-    game.art = art;
+    game.art = ugl_oneclient::instance_art(inst.game_version, own.clone(), own);
     game.last_played = inst
         .last_played
         .and_then(|s| OffsetDateTime::parse(&s, &Rfc3339).ok())
@@ -155,32 +153,18 @@ fn subtitle(version: Option<&str>, loader: Option<&str>) -> String {
     s
 }
 
-/// Instance names are arbitrary, so title searches would match junk; use the
-/// official key art of the instance's Minecraft version.
-fn minecraft_art(version: Option<String>) -> ArtHints {
-    // OneClient's full-size copy of the version's update art, when installed.
-    let cached = ugl_oneclient::cached_version_art(version.as_deref()).map(|path| ArtRef::File { path });
-    let version_art = ArtRef::MinecraftVersion { version };
-    let sgdb = ArtRef::SteamGridDb { title: "Minecraft".into(), steam_appid: None };
-    let slot = || cached.iter().cloned().chain([version_art.clone(), sgdb.clone()]).collect::<Vec<_>>();
-    ArtHints { cover: slot(), hero: slot(), logo: vec![sgdb.clone()] }
-}
-
 fn default_instances_dir() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     Some(PathBuf::from(home).join("curseforge").join("minecraft").join("Instances"))
 }
 
-#[cfg(windows)]
-fn protocol_registered() -> bool {
-    use winreg::RegKey;
-    use winreg::enums::HKEY_CLASSES_ROOT;
-    RegKey::predef(HKEY_CLASSES_ROOT).open_subkey(r"curseforge\shell\open\command").is_ok()
-}
-
-#[cfg(not(windows))]
-fn protocol_registered() -> bool {
-    false
+/// The `curseforge://` handler, unless another Minecraft launcher took it over
+/// (Prism Launcher and GDLauncher offer to).
+fn client_exe() -> Option<PathBuf> {
+    ugl_core::util::protocol_handler_exe("curseforge").filter(|exe| {
+        let name = exe.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        !name.contains("prism") && !name.contains("gdlauncher")
+    })
 }
 
 #[cfg(test)]
@@ -197,5 +181,18 @@ mod tests {
         assert!(g.last_played.is_some());
         assert!(!g.group_by_title);
         assert!(matches!(g.art.cover.last(), Some(ArtRef::SteamGridDb { title, .. }) if title == "Minecraft"));
+    }
+
+    #[test]
+    fn modpack_image_comes_before_version_art() {
+        let url = "https://media.forgecdn.net/avatars/thumbnails/1/2/256/256/3.png";
+        let json = format!(
+            r#"{{"name":"Pack","gameVersion":"1.21.1","profileImagePath":"missing.png","installedModpack":{{"thumbnailUrl":"{url}"}}}}"#
+        );
+        let g = parse_instance(&json, Path::new("Instances/Pack")).unwrap();
+        for slot in [&g.art.cover, &g.art.hero] {
+            assert_eq!(slot[0], ArtRef::Url { url: url.into() });
+            assert!(slot.contains(&ArtRef::MinecraftVersion { version: Some("1.21.1".into()) }));
+        }
     }
 }

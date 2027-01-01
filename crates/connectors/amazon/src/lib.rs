@@ -5,6 +5,8 @@
 //!   opened **read-only**.
 //! * Launch: `amazon-games://play/<Id>`, the protocol the Amazon Games app's
 //!   own desktop shortcuts use.
+//! * Direct start: the program in the game's own `fuel.json`, only when the
+//!   file asks for no Amazon sign-in (`AuthScopes`).
 //! * Uninstall: the app's own remover, `Amazon Game Remover.exe -m Game -p <Id>`.
 
 use std::path::{Path, PathBuf};
@@ -66,6 +68,7 @@ impl PlatformConnector for AmazonConnector {
                     }
                     let launch = LaunchSpec::Uri { uri: format!("amazon-games://play/{id}") };
                     let mut game = DiscoveredGame::new(id.clone(), title, launch);
+                    game.direct = fuel_launch(&dir);
                     game.install_dir = Some(dir);
                     if remover.is_file() {
                         game.uninstall = Some(LaunchSpec::exec(&remover, ["-m", "Game", "-p", id.as_str()]));
@@ -87,6 +90,40 @@ impl AmazonConnector {
             .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Amazon Games")))
             .filter(|r| r.is_dir())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Fuel {
+    main: FuelMain,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct FuelMain {
+    command: String,
+    #[serde(default)]
+    args: Option<Vec<String>>,
+    #[serde(default)]
+    working_subdir_override: Option<String>,
+    #[serde(default)]
+    auth_scopes: Option<Vec<String>>,
+}
+
+/// The game's own start command. Anything unusual (comments in the JSON, a
+/// sign-in requirement, odd paths) leaves it to Amazon's app.
+fn fuel_launch(dir: &Path) -> Option<LaunchSpec> {
+    let text = std::fs::read_to_string(dir.join("fuel.json")).ok()?;
+    let main = serde_json::from_str::<Fuel>(text.trim_start_matches('\u{feff}')).ok()?.main;
+    if main.auth_scopes.is_some_and(|s| !s.is_empty()) {
+        return None;
+    }
+    let program = ugl_core::util::join_inside(dir, &main.command).filter(|p| p.is_file())?;
+    let cwd = match main.working_subdir_override.filter(|s| !s.trim().is_empty()) {
+        Some(sub) => ugl_core::util::join_inside(dir, &sub).filter(|d| d.is_dir())?,
+        None => program.parent()?.to_path_buf(),
+    };
+    Some(LaunchSpec::Exec { program, args: main.args.unwrap_or_default(), cwd: Some(cwd) })
 }
 
 /// `(Id, ProductTitle, InstallDirectory)` of installed games.
@@ -127,12 +164,24 @@ mod tests {
             .unwrap();
         }
 
+        std::fs::write(game_dir.join("game.exe"), b"").unwrap();
+        let fuel = |scopes: &str| {
+            let json = format!(
+                r#"{{"SchemaVersion":"2","Main":{{"Command":"game.exe","Args":["-x"],"AuthScopes":[{scopes}]}}}}"#
+            );
+            std::fs::write(game_dir.join("fuel.json"), json).unwrap();
+        };
+        fuel(r#""games::prime""#);
+        assert_eq!(fuel_launch(&game_dir), None, "needs Amazon's sign-in");
+        fuel("");
+
         let found = AmazonConnector { root: Some(root.clone()) }.discover_installed().unwrap();
         std::fs::remove_dir_all(&root).ok();
 
         assert!(found.client_found && found.warnings.is_empty(), "{:?}", found.warnings);
         assert_eq!(found.games.len(), 1);
         assert_eq!(found.games[0].title, "Fallout 3");
+        assert!(matches!(&found.games[0].direct, Some(LaunchSpec::Exec { args, .. }) if args == &["-x"]));
         assert_eq!(found.games[0].launch, LaunchSpec::Uri { uri: "amazon-games://play/amzn1.adg.product.1".into() });
     }
 }

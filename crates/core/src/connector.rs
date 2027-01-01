@@ -1,4 +1,4 @@
-use crate::{DiscoveredGame, PlatformId, Result};
+use crate::{DiscoveredGame, PlatformId, Result, UpdateState};
 use serde::Serialize;
 
 /// How a platform supports a given feature. Shown in the UI so users know
@@ -40,6 +40,10 @@ pub enum LaunchGranularity {
 pub struct Discovery {
     pub client_found: bool,
     pub games: Vec<DiscoveredGame>,
+    /// Owned games the store's own client lists locally, installed or not.
+    /// `None` = unknown (no such list, or unreadable): ownership recorded
+    /// earlier is then left alone.
+    pub owned: Option<Vec<DiscoveredGame>>,
     /// Non-fatal problems worth surfacing (unreadable manifest, unsupported format...).
     pub warnings: Vec<String>,
 }
@@ -65,6 +69,13 @@ pub trait PlatformConnector: Send + Sync + 'static {
     /// Blocking; called once at startup and after each scan.
     fn watch_dirs(&self) -> Vec<WatchDir> {
         Vec::new()
+    }
+
+    /// The current update state of one installed game, read cheaply enough to
+    /// poll every few seconds while it downloads. `Err` = can't tell right now
+    /// (or unsupported), `Ok(None)` = no update pending. Blocking.
+    fn update_progress(&self, _platform_game_id: &str, _install_dir: &std::path::Path) -> Result<Option<UpdateState>> {
+        Err(crate::Error::Unsupported("live update progress".into()))
     }
 }
 

@@ -9,7 +9,8 @@
 //!   surface a warning instead of guessing at the schema.
 //!
 //! Launching uses the `com.epicgames.launcher://apps/...?action=launch`
-//! protocol, which both launcher generations register.
+//! protocol, which both launcher generations register. Games whose manifest
+//! says they need no ownership token and run offline can also start directly.
 
 pub mod account;
 
@@ -103,6 +104,14 @@ struct Item {
     app_categories: Vec<String>,
     #[serde(rename = "bIsIncompleteInstall", default)]
     incomplete: bool,
+    launch_executable: Option<String>,
+    launch_command: Option<String>,
+    /// "true"/"false" as text (or a plain boolean).
+    ownership_token: Option<serde_json::Value>,
+    #[serde(rename = "bCanRunOffline", default)]
+    can_run_offline: bool,
+    #[serde(rename = "bRequiresAuth", default)]
+    requires_auth: bool,
 }
 
 fn read_item(path: &Path) -> std::result::Result<Option<DiscoveredGame>, String> {
@@ -110,14 +119,31 @@ fn read_item(path: &Path) -> std::result::Result<Option<DiscoveredGame>, String>
     parse_item(&text)
 }
 
+/// The game's own program, only when its manifest clearly says Epic isn't
+/// needed: no ownership token, no sign-in, runs offline.
+fn direct_launch(item: &Item, install: &Path) -> Option<LaunchSpec> {
+    let token_free = match item.ownership_token.as_ref()? {
+        serde_json::Value::Bool(b) => !b,
+        serde_json::Value::String(s) => s.eq_ignore_ascii_case("false"),
+        _ => false,
+    };
+    if !token_free || !item.can_run_offline || item.requires_auth {
+        return None;
+    }
+    let program = ugl_core::util::join_inside(install, item.launch_executable.as_deref()?).filter(|p| p.is_file())?;
+    let args = item.launch_command.as_deref().map(ugl_core::util::split_command_line).unwrap_or_default();
+    Some(LaunchSpec::exec(program, args))
+}
+
 fn parse_item(text: &str) -> std::result::Result<Option<DiscoveredGame>, String> {
-    let item: Item = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut item: Item = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let is_game = item.app_categories.iter().any(|c| c.eq_ignore_ascii_case("games"));
     let is_dlc = item.main_game_app_name.as_deref().is_some_and(|m| m != item.app_name);
-    let install = item.install_location.map(PathBuf::from).filter(|p| p.is_dir());
+    let install = item.install_location.take().map(PathBuf::from).filter(|p| p.is_dir());
     if !is_game || is_dlc || item.incomplete || install.is_none() {
         return Ok(None);
     }
+    let direct = install.as_deref().and_then(|dir| direct_launch(&item, dir));
     let (Some(ns), Some(catalog)) = (item.catalog_namespace, item.catalog_item_id) else {
         return Err("manifest has no catalog ids".into());
     };
@@ -127,6 +153,7 @@ fn parse_item(text: &str) -> std::result::Result<Option<DiscoveredGame>, String>
     );
     let title = item.display_name.filter(|n| !n.is_empty()).unwrap_or_else(|| item.app_name.clone());
     let mut game = DiscoveredGame::new(item.app_name, title, LaunchSpec::Uri { uri });
+    game.direct = direct;
     game.install_dir = install;
     Ok(Some(game))
 }
@@ -197,5 +224,24 @@ mod tests {
         );
         assert!(parse_item(&item(r#""games""#, "OtherMain")).unwrap().is_none(), "DLC");
         assert!(parse_item(&item(r#""plugins""#, "Min")).unwrap().is_none(), "engine plugin");
+    }
+
+    #[test]
+    fn starts_directly_only_when_epic_is_not_needed() {
+        let dir = std::env::temp_dir().join(format!("ugl-epic-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Game.exe"), b"").unwrap();
+        let check = |token: &str, offline: bool, exe: &str| {
+            let json = format!(
+                r#"{{"AppName":"Min","LaunchExecutable":"{exe}","LaunchCommand":"-a b","OwnershipToken":"{token}","bCanRunOffline":{offline}}}"#
+            );
+            direct_launch(&serde_json::from_str(&json).unwrap(), &dir)
+        };
+        let free = check("false", true, "Game.exe");
+        let blocked =
+            [check("true", true, "Game.exe"), check("false", false, "Game.exe"), check("false", true, "../Game.exe")];
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(matches!(free, Some(LaunchSpec::Exec { args, .. }) if args == ["-a", "b"]));
+        assert_eq!(blocked, [None, None, None]);
     }
 }

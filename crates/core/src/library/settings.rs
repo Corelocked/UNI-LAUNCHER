@@ -35,6 +35,9 @@ pub mod keys {
     /// periodic and on-focus account sync).
     pub const LIBRARY_AUTO_SYNC: &str = "library:auto_sync";
 
+    /// Start games without their store's launcher when they allow it.
+    pub const LAUNCH_DIRECT: &str = "launch:direct";
+
     // Store page
     /// Include Epic's free-games feed (undocumented endpoint, so opt-in).
     pub const STORE_EPIC_FREE: &str = "store:epic_free";
@@ -52,6 +55,13 @@ pub mod keys {
     pub fn unofficial_enabled(platform: crate::PlatformId) -> String {
         format!("unofficial_enabled:{}", platform.as_str())
     }
+}
+
+/// The `LAUNCH_DIRECT` setting, for code already holding the connection.
+pub(crate) fn direct_by_default(conn: &rusqlite::Connection) -> Result<bool> {
+    let raw: Option<String> =
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", [keys::LAUNCH_DIRECT], |r| r.get(0)).optional()?;
+    Ok(raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(true))
 }
 
 impl Library {

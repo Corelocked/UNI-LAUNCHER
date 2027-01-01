@@ -38,6 +38,13 @@ fn apply(tx: &Transaction<'_>, platform: PlatformId, games: &[DiscoveredGame], n
             tracing::warn!(%platform, id = %game.platform_game_id, "duplicate id in results, keeping first");
             continue;
         }
+        if let Some(former) = &game.former_id {
+            tx.execute(
+                "UPDATE game_sources SET platform_game_id = ?1 WHERE platform = ?2 AND platform_game_id = ?3
+                   AND NOT EXISTS (SELECT 1 FROM game_sources WHERE platform = ?2 AND platform_game_id = ?1)",
+                params![game.platform_game_id, platform.as_str(), former],
+            )?;
+        }
         let mut existing: Option<(i64, i64, bool)> = tx
             .query_row(
                 "SELECT id, game_id, installed FROM game_sources WHERE platform = ?1 AND platform_game_id = ?2",
@@ -137,7 +144,7 @@ fn update_source(
                     playtime_reported_at = CASE WHEN ?8 IS NOT NULL AND ?8 IS NOT playtime_secs
                         THEN ?9 ELSE playtime_reported_at END,
                     playtime_secs = COALESCE(?8, playtime_secs), last_seen = ?9, process_json = ?11,
-                    update_json = ?12, update_check_json = ?13
+                    update_json = ?12, update_check_json = ?13, direct_json = ?14
                  WHERE id = ?10",
                 params![
                     game.title,
@@ -152,7 +159,8 @@ fn update_source(
                     source_id,
                     process_json(game)?,
                     update_json(game)?,
-                    update_check_json(game)?
+                    update_check_json(game)?,
+                    direct_json(game)?
                 ],
             )?;
             // MAX(0, NULL->0) leaves 0 for never-played; store NULL instead.
@@ -231,9 +239,9 @@ pub(crate) fn insert_source(
     tx.execute(
         "INSERT INTO game_sources (game_id, platform, platform_game_id, title, subtitle, installed, owned, install_dir,
             launch_json, uninstall_json, install_json, last_played, playtime_secs, last_seen,
-            playtime_reported_at, process_json, update_json, update_check_json)
+            playtime_reported_at, process_json, update_json, update_check_json, direct_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-            CASE WHEN ?13 IS NULL THEN NULL ELSE ?14 END, ?15, ?16, ?17)",
+            CASE WHEN ?13 IS NULL THEN NULL ELSE ?14 END, ?15, ?16, ?17, ?18)",
         params![
             game_id,
             platform.as_str(),
@@ -251,10 +259,15 @@ pub(crate) fn insert_source(
             now,
             process_json(game)?,
             if installed { update_json(game)? } else { None },
-            if installed { update_check_json(game)? } else { None }
+            if installed { update_check_json(game)? } else { None },
+            if installed { direct_json(game)? } else { None }
         ],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+fn direct_json(game: &DiscoveredGame) -> Result<Option<String>> {
+    Ok(game.direct.as_ref().map(serde_json::to_string).transpose()?)
 }
 
 fn update_json(game: &DiscoveredGame) -> Result<Option<String>> {
@@ -281,10 +294,7 @@ fn upsert_art(
     for kind in ArtKind::ALL {
         let mut origins: Vec<ArtRef> = game.art.get(kind).to_vec();
         // Free high-res fallback for non-Steam multiplatform games via Steam's public catalog.
-        let use_steam_search = !matches!(
-            platform,
-            PlatformId::Steam | PlatformId::Minecraft | PlatformId::Curseforge | PlatformId::Oneclient
-        );
+        let use_steam_search = platform != PlatformId::Steam && !platform.is_minecraft();
         if use_steam_search && !origins.iter().any(|o| matches!(o, ArtRef::SteamTitleSearch { .. })) {
             origins.push(ArtRef::SteamTitleSearch { title: game.title.clone() });
         }

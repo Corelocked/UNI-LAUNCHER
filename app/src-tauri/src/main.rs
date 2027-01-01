@@ -13,6 +13,7 @@ mod store;
 mod sync;
 mod theme;
 mod tray;
+mod update_jobs;
 
 use services::ArtworkService;
 use std::sync::Arc;
@@ -33,6 +34,7 @@ pub struct AppState {
     pub saves: Arc<saves::SavesService>,
     pub store: Arc<store::StoreService>,
     pub sync: Arc<sync::LibrarySync>,
+    pub update_jobs: Arc<update_jobs::UpdateJobs>,
     pub connectors: Vec<Arc<dyn PlatformConnector>>,
     pub art_dir: std::path::PathBuf,
     /// Artwork the user picked; in the data dir because it can't be refetched.
@@ -62,6 +64,13 @@ fn connectors() -> Vec<Arc<dyn PlatformConnector>> {
         Arc::new(ugl_minecraft::MinecraftConnector::default()),
         Arc::new(ugl_curseforge::CurseForgeConnector::default()),
         Arc::new(ugl_oneclient::OneClientConnector::default()),
+        Arc::new(ugl_minecraft_clients::ModrinthConnector::default()),
+        Arc::new(ugl_minecraft_clients::PrismConnector::default()),
+        Arc::new(ugl_minecraft_clients::MultimcConnector::default()),
+        Arc::new(ugl_minecraft_clients::AtlauncherConnector::default()),
+        Arc::new(ugl_minecraft_clients::GdlauncherConnector::default()),
+        Arc::new(ugl_minecraft_clients::FtbConnector::default()),
+        Arc::new(ugl_minecraft_clients::TechnicConnector::default()),
         Arc::new(ugl_gog::GogConnector::default()),
         Arc::new(ugl_ea::EaConnector::default()),
         Arc::new(ugl_ubisoft::UbisoftConnector::default()),
@@ -197,6 +206,7 @@ fn main() {
                 saves,
                 store: Arc::clone(&store),
                 sync: Arc::clone(&library_sync),
+                update_jobs: Arc::default(),
                 connectors: platform_connectors,
                 art_dir: art_dir.clone(),
                 custom_art_dir,
@@ -266,6 +276,12 @@ fn main() {
             commands::source_launch,
             commands::source_uninstall,
             commands::source_update,
+            commands::source_set_launch_via,
+            update_jobs::update_jobs,
+            update_jobs::source_update_plan,
+            update_jobs::source_update_start,
+            update_jobs::source_update_pause,
+            update_jobs::source_update_discard,
             commands::source_open_folder,
             commands::source_set_overrides,
             commands::collections_list,

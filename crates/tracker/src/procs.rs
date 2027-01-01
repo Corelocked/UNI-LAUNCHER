@@ -24,7 +24,8 @@ pub struct Proc {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct JvmInfo {
-    /// Normalized `--gameDir` argument.
+    /// Normalized `--gameDir` argument, or the instance folder for Prism
+    /// Launcher and MultiMC, which pass the game's arguments over stdin.
     pub game_dir: Option<String>,
     /// Looks like a Minecraft client (vanilla args or a known main class).
     pub minecraft: bool,
@@ -44,6 +45,8 @@ pub fn is_jvm(name: &str) -> bool {
 /// Extract Minecraft details from a JVM command line (already split into arguments).
 pub fn jvm_info(args: &[String]) -> JvmInfo {
     let mut info = JvmInfo::default();
+    let mut natives = None;
+    let mut instance_wrapper = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a.eq_ignore_ascii_case("--gameDir") {
@@ -54,7 +57,15 @@ pub fn jvm_info(args: &[String]) -> JvmInfo {
             || a.starts_with("cpw.mods.")
         {
             info.minecraft = true;
+        } else if let Some(dir) = a.strip_prefix("-Djava.library.path=") {
+            natives = Some(normalize(dir));
+        } else if matches!(a.as_str(), "org.prismlauncher.EntryPoint" | "org.multimc.EntryPoint") {
+            instance_wrapper = true;
+            info.minecraft = true;
         }
+    }
+    if instance_wrapper && info.game_dir.is_none() {
+        info.game_dir = natives.and_then(|n| n.strip_suffix("/natives").map(str::to_string));
     }
     info
 }
@@ -304,6 +315,20 @@ mod tests {
         assert!(info.minecraft);
         assert_eq!(info.game_dir.as_deref(), Some(normalize(r"C:\Users\Me\AppData\Roaming\.minecraft").as_str()));
         assert!(!jvm_info(&["java".into(), "-jar".into(), "server.jar".into()]).minecraft);
+    }
+
+    #[test]
+    fn finds_the_instance_folder_of_prism_and_multimc() {
+        let args = |main: &str| {
+            ["javaw.exe", r"-Djava.library.path=D:/Prism/instances/My Pack/natives", "-cp", "NewLaunch.jar", main]
+                .map(String::from)
+        };
+        for main in ["org.prismlauncher.EntryPoint", "org.multimc.EntryPoint"] {
+            let info = jvm_info(&args(main));
+            assert!(info.minecraft);
+            assert_eq!(info.game_dir, Some(normalize(r"D:\Prism\instances\My Pack")));
+        }
+        assert_eq!(jvm_info(&args("com.example.Main")), JvmInfo::default());
     }
 
     #[test]

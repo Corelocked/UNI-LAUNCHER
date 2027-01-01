@@ -36,8 +36,41 @@ fn quality(kind: ArtKind) -> f32 {
 /// Decode, downscale and write a high-quality WebP. Writes to a temp file and renames
 /// so the UI never sees a half-written image.
 pub fn encode_to(bytes: &[u8], kind: ArtKind, out: &Path) -> Result<(), String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
+    let img = decode(bytes).map_err(|e| format!("decode: {e}"))?;
+    let img = if kind == ArtKind::Hero && is_icon(&img) { banner_from_icon(&img) } else { img };
     write_slot(img, kind, out)
+}
+
+/// The FTB App stores pack logos as one image-type byte (0-3) followed by the
+/// image file.
+fn decode(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    image::load_from_memory(bytes).or_else(|e| match bytes {
+        [0..=3, rest @ ..] => image::load_from_memory(rest).map_err(|_| e),
+        _ => Err(e),
+    })
+}
+
+/// Small and roughly square, like a modpack icon: too little to fill a banner.
+fn is_icon(img: &DynamicImage) -> bool {
+    let (w, h) = img.dimensions();
+    w.max(h) <= 512 && w * 4 <= h * 5
+}
+
+/// The icon at a readable size, centered over a dimmed blur of itself.
+fn banner_from_icon(icon: &DynamicImage) -> DynamicImage {
+    const SIZE: (u32, u32) = (1280, 600);
+    const ICON: u32 = 360;
+    // Blurring a tiny copy and scaling it up is cheap and just as smooth.
+    let mut banner = DynamicImage::ImageRgb8(icon.to_rgb8())
+        .resize_to_fill(64, 30, FilterType::Triangle)
+        .blur(3.0)
+        .resize_exact(SIZE.0, SIZE.1, FilterType::CatmullRom)
+        .brighten(-25)
+        .to_rgba8();
+    let front = icon.resize(ICON, ICON, FilterType::Lanczos3).to_rgba8();
+    let (x, y) = ((SIZE.0 - front.width()) / 2, (SIZE.1 - front.height()) / 2);
+    image::imageops::overlay(&mut banner, &front, x.into(), y.into());
+    DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(banner).to_rgb8())
 }
 
 /// Downscale for the slot and write it (plus the tile thumbnail for heroes).
@@ -130,6 +163,44 @@ mod tests {
         std::fs::remove_file(thumb_path(&out)).ok();
         assert_eq!(full, (3200, 1033));
         assert_eq!(thumb, (1280, 413));
+    }
+
+    #[test]
+    fn gif_icons_become_banners() {
+        let mut gif = Vec::new();
+        DynamicImage::new_rgba8(256, 256)
+            .write_to(&mut std::io::Cursor::new(&mut gif), image::ImageFormat::Gif)
+            .unwrap();
+        let out = std::env::temp_dir().join(format!("ugl-icon-test-{}.webp", std::process::id()));
+        encode_to(&gif, ArtKind::Hero, &out).unwrap();
+        let banner = image::open(&out).unwrap().dimensions();
+        encode_to(&gif, ArtKind::Cover, &out).unwrap();
+        let cover = image::open(&out).unwrap().dimensions();
+        std::fs::remove_file(&out).ok();
+        std::fs::remove_file(thumb_path(&out)).ok();
+        assert_eq!(banner, (1280, 600));
+        assert_eq!(cover, (256, 256), "covers keep the icon as is");
+    }
+
+    /// `UGL_ICON=<image> UGL_OUT=<folder> cargo test -p ugl-artwork preview_icon -- --ignored`
+    #[test]
+    #[ignore = "writes previews of a real image"]
+    fn preview_icon() {
+        let bytes = std::fs::read(std::env::var("UGL_ICON").unwrap()).unwrap();
+        let out = std::path::PathBuf::from(std::env::var("UGL_OUT").unwrap());
+        encode_to(&bytes, ArtKind::Hero, &out.join("hero.webp")).unwrap();
+        encode_to(&bytes, ArtKind::Cover, &out.join("cover.webp")).unwrap();
+    }
+
+    #[test]
+    fn decodes_ftb_logos() {
+        for (kind, format) in [(0u8, image::ImageFormat::Png), (1, image::ImageFormat::Jpeg)] {
+            let mut logo = vec![kind];
+            let mut file = Vec::new();
+            DynamicImage::new_rgb8(64, 64).write_to(&mut std::io::Cursor::new(&mut file), format).unwrap();
+            logo.extend(file);
+            assert_eq!(decode(&logo).unwrap().dimensions(), (64, 64));
+        }
     }
 
     #[test]

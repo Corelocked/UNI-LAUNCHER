@@ -166,6 +166,14 @@ pub struct DiscoveredGame {
     pub subtitle: Option<String>,
     pub install_dir: Option<PathBuf>,
     pub launch: LaunchSpec,
+    /// Starts the game itself, without its store's launcher. Only set when the
+    /// game is known to work that way (no DRM, sign-in or sandbox skipped).
+    #[serde(default)]
+    pub direct: Option<LaunchSpec>,
+    /// The id this copy had in earlier app versions; its row is renamed so
+    /// history and overrides carry over.
+    #[serde(default)]
+    pub former_id: Option<String>,
     pub uninstall: Option<LaunchSpec>,
     /// Opens the store client's install flow for a not-installed copy.
     pub install: Option<LaunchSpec>,
@@ -212,11 +220,14 @@ pub struct UpdateState {
     /// means the platform's default place (Steam's Downloads page).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<LaunchSpec>,
+    /// This app can download and install the update itself.
+    #[serde(default)]
+    pub in_app: bool,
 }
 
 impl UpdateState {
     pub fn new(status: UpdateStatus) -> Self {
-        Self { status, downloaded: None, total: None, version: None, open: None }
+        Self { status, downloaded: None, total: None, version: None, open: None, in_app: false }
     }
 }
 
@@ -242,6 +253,16 @@ pub enum UpdateFeed {
     Hoyoplay { url: String, biz: String },
 }
 
+impl UpdateFeed {
+    /// Whether this app can install the update itself. Star Rail and Genshin
+    /// publish complete builds for the previous version too, which the updater
+    /// needs; the other HoYoPlay games don't, or split them into optional packs.
+    pub fn in_app(&self) -> bool {
+        let Self::Hoyoplay { biz, .. } = self;
+        biz.starts_with("hkrpg_") || biz.starts_with("hk4e_")
+    }
+}
+
 /// Whether dotted version `latest` is newer than `installed` (`4.8.0` >
 /// `4.7.0`). Versions that aren't plain numbers never count as newer: a false
 /// "update available" is worse than a missed one.
@@ -262,6 +283,8 @@ impl DiscoveredGame {
             subtitle: None,
             install_dir: None,
             launch,
+            direct: None,
+            former_id: None,
             uninstall: None,
             install: None,
             last_played: None,

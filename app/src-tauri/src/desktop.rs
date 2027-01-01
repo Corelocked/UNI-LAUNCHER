@@ -58,6 +58,17 @@ pub fn startup_mode(mode: Option<String>) -> Result<String> {
     Ok("off".into())
 }
 
+/// Free bytes on the drive holding `dir`, when known.
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    #[cfg(windows)]
+    return native::space(&dir.to_string_lossy()).map(|(free, _)| free);
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 #[derive(Serialize)]
 pub struct Storage {
     sizes: std::collections::HashMap<i64, u64>,

@@ -587,6 +587,13 @@ const LOCAL_ONLY: { platform: PlatformId; note: string }[] = [
   { platform: "minecraft", note: "Detected locally from the Minecraft Launcher; no account needed." },
   { platform: "curseforge", note: "Modpack instances are detected locally; no account needed." },
   { platform: "oneclient", note: "OneClient instances are read locally; its sign-in data is never touched." },
+  { platform: "modrinth", note: "Modrinth App instances are read from its local database and started directly." },
+  { platform: "prism", note: "Prism Launcher instances are read locally and started directly." },
+  { platform: "multimc", note: "MultiMC instances are read locally and started directly. MultiMC has no installer, so it is looked for in the usual folders." },
+  { platform: "atlauncher", note: "ATLauncher instances are read locally and started directly." },
+  { platform: "gdlauncher", note: "GDLauncher instances are read locally; playing one opens GDLauncher." },
+  { platform: "ftb", note: "FTB App instances are read locally and started through the app." },
+  { platform: "technic", note: "Technic modpacks are read locally; playing one opens the Technic Launcher." },
   { platform: "gog", note: "Installed games are detected locally (GOG Galaxy and offline installers); no sign-in needed." },
   { platform: "ea", note: "Installed games are detected from their install folders; no sign-in needed." },
   { platform: "ubisoft", note: "Installed games are detected locally and launched through Ubisoft Connect." },
@@ -1258,6 +1265,22 @@ function LibraryTab() {
         </header>
         <p class="hint">
           Sync linked accounts at startup and periodically, and watch install folders. A local scan still runs at startup when this is off.
+        </p>
+      </section>
+      <section class="settings-card">
+        <header>
+          <div>
+            <h4>Skip store launchers</h4>
+            <small class="muted">Start games directly when they allow it</small>
+          </div>
+          <label class="toggle header-toggle">
+            <input type="checkbox" checked={flag("launch:direct")} onChange={(e) => savePreference("launch:direct", e.currentTarget.checked)} />
+            Enabled
+          </label>
+        </header>
+        <p class="hint">
+          Applies to GOG, itch.io, Amazon and Epic games that run on their own. The store's cloud saves, achievements and
+          overlay don't run then; change it per game under Launch options. Games that need their launcher still open it.
         </p>
       </section>
       <BackupSettings />

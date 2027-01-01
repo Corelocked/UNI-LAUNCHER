@@ -13,7 +13,7 @@
 
 mod art;
 
-pub use art::cached_version_art;
+pub use art::{cached_version_art, instance_art};
 
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -100,6 +100,12 @@ impl PlatformConnector for OneClientConnector {
             let cluster_dir = data_dir.join("clusters").join(&c.folder_name);
             // OneClient starts the game JVM with the cluster folder as --gameDir.
             game.process.jvm_game_dirs.push(cluster_dir.clone());
+            // The modpack's own images come first. Only files that exist are
+            // listed, so art is fetched again once OneClient adds one.
+            // `cover_path` is a file name inside the cluster folder.
+            let own_file = |p: PathBuf| Some(p).filter(|p| p.is_file()).map(|path| ArtRef::File { path });
+            let own_cover = c.cover_path.as_ref().and_then(|p| own_file(cluster_dir.join(p)));
+            let own_icon = own_file(cluster_dir.join(".oneclient").join("modpack-icon.png"));
             game.install_dir = Some(cluster_dir).filter(|d| d.is_dir());
             let mut subtitle = format!("Minecraft {}", c.mc_version.as_deref().unwrap_or("?"));
             if let Some(loader) = c.loader.and_then(loader_name) {
@@ -109,16 +115,16 @@ impl PlatformConnector for OneClientConnector {
             game.subtitle = Some(subtitle);
             game.last_played = c.last_played;
             game.playtime_secs = c.overall_played.filter(|&s| s > 0);
-            // The version's update art exactly as OneClient shows it (its local
-            // cache), then Mojang's own images for the version.
+            // Then the version's update art exactly as OneClient shows it (its
+            // local cache), then Mojang's own images for the version.
             let cached = art::version_art_in(&data_dir, c.mc_version.as_deref()).map(|path| ArtRef::File { path });
             let mojang = ArtRef::MinecraftVersion { version: c.mc_version.clone() };
             let sgdb = ArtRef::SteamGridDb { title: "Minecraft".into(), steam_appid: None };
-            let mut cover: Vec<ArtRef> = c.cover_path.iter().map(|p| ArtRef::File { path: PathBuf::from(p) }).collect();
-            cover.extend(cached.clone());
-            cover.extend([mojang.clone(), sgdb.clone()]);
-            let mut hero: Vec<ArtRef> = cached.into_iter().collect();
-            hero.extend([mojang, sgdb.clone()]);
+            let version_art: Vec<ArtRef> = cached.into_iter().chain([mojang, sgdb.clone()]).collect();
+            // The square icon survives the crop to a portrait card; covers are
+            // wide screenshots, which suit the banner.
+            let cover = own_icon.iter().chain(&own_cover).chain(&version_art).cloned().collect();
+            let hero = own_cover.iter().chain(&own_icon).chain(&version_art).cloned().collect();
             game.art = ArtHints { cover, hero, logo: vec![sgdb] };
             discovery.games.push(game);
         }
@@ -135,7 +141,7 @@ struct Cluster {
     stage: Option<i64>,
     last_played: Option<i64>,
     overall_played: Option<i64>,
-    /// User-chosen cover image, if set in OneClient.
+    /// Cover image set in OneClient: a file name inside the cluster folder.
     cover_path: Option<String>,
 }
 
@@ -266,6 +272,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ugl-oneclient test {}", std::process::id()));
         let data = root.join("data dir");
         std::fs::create_dir_all(data.join("clusters/26.3 Fabric")).unwrap();
+        let pack = data.join("clusters").join("Realmbound");
+        std::fs::create_dir_all(pack.join(".oneclient")).unwrap();
+        let (pack_cover, pack_icon) = (pack.join("cover-1.png"), pack.join(".oneclient").join("modpack-icon.png"));
+        std::fs::write(&pack_cover, b"").unwrap();
+        std::fs::write(&pack_icon, b"").unwrap();
         let exe = data.join("oneclient_app.exe");
         std::fs::write(&exe, b"").unwrap();
         std::fs::write(root.join("settings.json"), serde_json::json!({ "data_dir": data }).to_string()).unwrap();
@@ -277,6 +288,8 @@ mod tests {
                     mc_loader INTEGER, stage INTEGER, last_played TEXT, overall_played INTEGER, cover_path TEXT);
                  INSERT INTO clusters VALUES (7, '26.3 Fabric', '26.3 Fabric', '26.3', 4, 3,
                     '2026-11-30T13:36:16.556923300+00:00', 18768, NULL);
+                 INSERT INTO clusters VALUES (10, 'Realmbound', 'Realmbound', '1.21.1', 2, 3, NULL, 0, 'cover-1.png');
+                 INSERT INTO clusters VALUES (11, 'Gone', 'Gone', '1.21.1', 2, 3, NULL, 0, 'deleted.png');
                  -- created in OneClient but never downloaded: not listed
                  INSERT INTO clusters VALUES (8, '1.8.9 Fabric', '1.8.9 Fabric', '1.8.9', 4, 0, NULL, 0, NULL);",
             )
@@ -287,11 +300,19 @@ mod tests {
             OneClientConnector { config_dir: Some(root.clone()), exe: Some(exe.clone()) }.discover_installed().unwrap();
         std::fs::remove_dir_all(&root).ok();
         assert!(found.warnings.is_empty(), "{:?}", found.warnings);
-        assert_eq!(found.games.len(), 1, "not-downloaded instances are skipped");
+        assert_eq!(found.games.len(), 3, "not-downloaded instances are skipped");
         let g = &found.games[0];
         assert_eq!(g.subtitle.as_deref(), Some("Minecraft 26.3 · Fabric"));
         assert_eq!(g.playtime_secs, Some(18768));
         assert!(g.last_played.is_some());
         assert_eq!(g.launch, LaunchSpec::exec(&exe, ["--launch", "26.3 Fabric"]));
+
+        let (cover, icon) = (ArtRef::File { path: pack_cover }, ArtRef::File { path: pack_icon });
+        let version = |v: &str| ArtRef::MinecraftVersion { version: Some(v.into()) };
+        assert_eq!(g.art.hero[0], version("26.3"), "plain instances keep the version's art");
+        let pack = &found.games[1].art;
+        assert_eq!(pack.cover[..3], [icon.clone(), cover.clone(), version("1.21.1")]);
+        assert_eq!(pack.hero[..3], [cover, icon, version("1.21.1")]);
+        assert_eq!(found.games[2].art.cover[0], version("1.21.1"), "a deleted cover falls back");
     }
 }

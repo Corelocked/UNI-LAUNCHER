@@ -2435,6 +2435,9 @@ label > span {
 }
 
 .storage-update-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 12.5px;
 }
 

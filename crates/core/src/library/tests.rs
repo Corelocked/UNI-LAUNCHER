@@ -463,3 +463,63 @@ async fn online_update_checks_flag_newer_versions() {
     .unwrap();
     assert_eq!(lib.list().await.unwrap()[0].sources[0].update, None);
 }
+
+#[tokio::test]
+async fn direct_start_follows_the_setting_and_the_copy() {
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let mut g = game("1", "Hades");
+    g.direct = Some(LaunchSpec::exec("game.exe", ["-x"]));
+    apply(&mut conn, PlatformId::Gog, &[g, game("2", "Needs its launcher")], false);
+    let lib = library(conn, vec![]);
+    // Only an executable takes extra arguments, which shows what would run.
+    let direct = || async {
+        let g = lib.list().await.unwrap().into_iter().find(|g| g.title == "Hades").unwrap();
+        (g.sources[0].can_direct, g.sources[0].accepts_args)
+    };
+    assert_eq!(direct().await, (true, true), "on by default");
+    lib.set_setting(setting_keys::LAUNCH_DIRECT, &false).await.unwrap();
+    assert_eq!(direct().await, (true, false));
+    let id = lib.list().await.unwrap().iter().find(|g| g.title == "Hades").unwrap().sources[0].id;
+    lib.set_launch_via(id, Some(true)).await.unwrap();
+    assert_eq!(direct().await, (true, true), "the copy's own choice wins");
+    lib.set_launch_via(id, None).await.unwrap();
+    assert_eq!(direct().await, (true, false));
+    assert!(lib.set_launch_via(999, None).await.is_err());
+}
+
+#[test]
+fn a_new_id_keeps_the_old_row() {
+    let mut conn = crate::db::open_in_memory().unwrap();
+    apply(&mut conn, PlatformId::Itch, &[game("cave-1", "Celeste Classic")], false);
+    conn.execute("UPDATE game_sources SET extra_args_json = '[\"-a\"]'", []).unwrap();
+    let mut renamed = game("game:1", "Celeste Classic");
+    renamed.former_id = Some("cave-1".into());
+    for _ in 0..2 {
+        apply(&mut conn, PlatformId::Itch, std::slice::from_ref(&renamed), false);
+        apply(&mut conn, PlatformId::Itch, &[game("game:1", "Celeste Classic"), game("game:2", "Owned")], true);
+    }
+    let views = load_views(&conn).unwrap();
+    assert_eq!(views.len(), 2);
+    let s = &views.iter().find(|g| g.title == "Celeste Classic").unwrap().sources[0];
+    assert_eq!((s.platform_game_id.as_str(), s.installed, s.owned), ("game:1", true, true));
+    assert_eq!(s.extra_args, ["-a"]);
+}
+
+#[tokio::test]
+async fn polled_progress_updates_running_downloads() {
+    use crate::{UpdateState, UpdateStatus};
+    let mut conn = crate::db::open_in_memory().unwrap();
+    let mut g = game("1", "Hades");
+    g.install_dir = Some("C:/Games/Hades".into());
+    g.update = Some(UpdateState::new(UpdateStatus::Downloading));
+    apply(&mut conn, PlatformId::Steam, &[g, game("2", "Idle")], false);
+    let lib = library(conn, vec![]);
+    let running = lib.downloading().await.unwrap();
+    assert_eq!(running.len(), 1);
+    let id = running[0].0;
+    let state = UpdateState { downloaded: Some(5), total: Some(10), ..UpdateState::new(UpdateStatus::Downloading) };
+    assert!(lib.set_update_state(id, Some(state.clone())).await.unwrap());
+    assert!(!lib.set_update_state(id, Some(state)).await.unwrap(), "unchanged");
+    assert!(lib.set_update_state(id, None).await.unwrap());
+    assert!(lib.downloading().await.unwrap().is_empty());
+}

@@ -24,16 +24,30 @@ test.beforeEach(async ({ page }) => {
     const responses = {
       theme_active: { colors: {}, typography: {}, window: {}, shape: {}, background: {}, base: "dark" },
       platforms: [], platform_icons: [], collections_list: [], accounts_list: [], activity_live: [],
-      library_scan: [], library_list: games, settings_all: settings, startup_mode: "off", "plugin:event|listen": 1,
+      library_scan: [], library_list: games, update_jobs: [], settings_all: settings, startup_mode: "off", "plugin:event|listen": 1,
     };
     window.launches = [];
+    window.calls = [];
+    window.library = games;
+    const callbacks = [];
+    const listeners = {};
+    window.emitEvent = (event, payload) => listeners[event]({ event, id: 1, payload });
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-      transformCallback: () => 1,
+      transformCallback: callback => callbacks.push(callback),
       unregisterCallback() {},
       convertFileSrc: path => path,
       async invoke(command, args) {
+        if (command === "plugin:event|listen") listeners[args.event] = callbacks[args.handler - 1];
+        if (command.startsWith("source_")) window.calls.push([command, args]);
+        if (command === "source_update_plan") {
+          return { from: "4.7.0", to: "4.8.0", download_bytes: 2 ** 31, disk_bytes: 2 ** 32, finish_only: false };
+        }
+        if (command.startsWith("plugin:dialog|")) {
+          window.question = JSON.stringify(args);
+          return command.endsWith("message") ? (args.buttons?.OkCancelCustom?.[0] ?? "Yes") : true;
+        }
         if (command === "library_scan" && window.sampleArt) {
           games[0].cover = { path: "/test-art/cover.webp", version: window.sampleArt };
           games[0].hero = { path: "/test-art/hero.webp", version: window.sampleArt };
@@ -159,4 +173,51 @@ test("Big Picture keeps its window and yields to Quick Launch on startup", async
   await page.reload();
   await expect(page.locator(".quick input")).toBeFocused();
   await expect(page.getByTitle("Exit Big Picture")).toHaveCount(0);
+});
+
+test("a game updates in place with progress, pause and resume", async ({ page }) => {
+  await page.evaluate(() => {
+    const copy = window.library[0].sources[1];
+    Object.assign(copy, { can_direct: true, launch_direct: null });
+    copy.update = { status: "available", downloaded: null, total: null, version: "4.8.0", open: {}, in_app: true };
+    window.emitEvent("library://scan-finished", []);
+  });
+  await openLibrary(page);
+  await page.getByTitle("Covers", { exact: true }).click();
+  const card = page.locator(".library-grid .card").first();
+  await expect(card.locator(".card-update")).toHaveText("Update");
+  await card.click();
+  const detail = page.locator(".detail");
+  await detail.locator(".source-chip").nth(1).click();
+  const banner = detail.locator(".update-banner");
+  await banner.getByRole("button", { name: "Update", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.calls.map(c => c[0]))).toContain("source_update_start");
+  expect(await page.evaluate(() => window.question)).toContain("4.7.0 to 4.8.0");
+
+  const job = (phase, downloaded, error = null) => page.evaluate(
+    j => window.emitEvent("updates://jobs", [j]),
+    { source_id: 2, title: "Hades", phase, version: "4.8.0", downloaded, total: 2 ** 31, speed: 2 ** 20, error },
+  );
+  await job("downloading", 2 ** 30);
+  await expect(banner).toContainText("Updating to 4.8.0 · 50% of 2.0 GB");
+  await expect(banner).toContainText("1.0 MB/s · about 18 min left");
+  await expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+  await expect(card.locator(".card-update")).toHaveText("Updating 50%");
+  await banner.getByRole("button", { name: "Pause" }).click();
+  await job("paused", 2 ** 30);
+  await banner.getByRole("button", { name: "Resume" }).click();
+  await job("failed", 2 ** 30, "the drive is full");
+  await expect(banner).toContainText("the drive is full");
+  await expect(banner.getByRole("button", { name: "Try again" })).toBeVisible();
+  const calls = await page.evaluate(() => window.calls);
+  expect(calls.map(c => c[0])).toEqual([
+    "source_update_plan", "source_update_start", "source_update_pause", "source_update_start",
+  ]);
+  expect(calls.every(c => c[1].sourceId === 2)).toBe(true);
+
+  await detail.getByText("Launch options").click();
+  await detail.getByLabel("Start with").selectOption("store");
+  await expect.poll(() => page.evaluate(() => window.calls.at(-1))).toEqual(
+    ["source_set_launch_via", { sourceId: 2, direct: false }],
+  );
 });

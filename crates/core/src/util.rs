@@ -1,5 +1,19 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Join a path a launcher's file gives relative to a game's folder. `None` for
+/// anything that could point outside it.
+pub fn join_inside(base: &std::path::Path, relative: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Path};
+    let relative = relative.trim().replace('\\', "/");
+    if relative.is_empty() || relative.contains(':') {
+        return None;
+    }
+    let path = Path::new(&relative);
+    path.components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        .then(|| path.components().filter(|c| *c != Component::CurDir).fold(base.to_path_buf(), |p, c| p.join(c)))
+}
+
 pub fn unix_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }

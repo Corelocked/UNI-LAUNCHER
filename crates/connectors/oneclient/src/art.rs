@@ -11,6 +11,7 @@
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use ugl_core::{ArtHints, ArtRef};
 
 /// Prefix OneClient joins with the paths in `version-arts.json`.
 const IMAGE_BASE: &str = "https://data-v2.polyfrost.org";
@@ -20,6 +21,20 @@ const IMAGE_BASE: &str = "https://data-v2.polyfrost.org";
 pub fn cached_version_art(mc_version: Option<&str>) -> Option<PathBuf> {
     let data_dir = super::default_config_dir().and_then(|c| super::read_data_dir(&c))?;
     version_art_in(&data_dir, mc_version)
+}
+
+/// Art for a Minecraft instance of any launcher: the modpack's own images
+/// first, then the key art of its Minecraft version. Instance names are
+/// arbitrary, so they are never searched for.
+pub fn instance_art(mc_version: Option<String>, mut cover: Vec<ArtRef>, mut hero: Vec<ArtRef>) -> ArtHints {
+    // OneClient's full-size copy of the version's update art, when installed.
+    let cached = cached_version_art(mc_version.as_deref()).map(|path| ArtRef::File { path });
+    let sgdb = ArtRef::SteamGridDb { title: "Minecraft".into(), steam_appid: None };
+    let fallback: Vec<ArtRef> =
+        cached.into_iter().chain([ArtRef::MinecraftVersion { version: mc_version }, sgdb.clone()]).collect();
+    cover.extend_from_slice(&fallback);
+    hero.extend(fallback);
+    ArtHints { cover, hero, logo: vec![sgdb] }
 }
 
 pub(crate) fn version_art_in(data_dir: &Path, mc_version: Option<&str>) -> Option<PathBuf> {

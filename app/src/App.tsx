@@ -56,6 +56,7 @@ export function App() {
       }),
       events.artworkUpdated(() => store.refreshSoon()),
       events.updatesChecked(() => store.refreshSoon()),
+      events.updateJobs((jobs) => store.setUpdateJobs(jobs)),
       events.themeChanged((theme) => applyTheme(theme)),
       events.live((live) => {
         store.setLive(live);
@@ -78,13 +79,15 @@ export function App() {
     // Render the cached library right away; the startup scan event refreshes it.
     void (async () => {
       try {
-        const [theme, platforms, , live, pending] = await Promise.all([
+        const [theme, platforms, , live, pending, jobs] = await Promise.all([
           api.activeTheme(),
           api.platforms(),
           store.reloadSettings(),
           api.live(),
           api.pendingConflict(),
+          api.updateJobs(),
         ]);
+        store.setUpdateJobs(jobs);
         if (pending) store.setConflict(pending);
         applyTheme(theme);
         store.setLive(live);

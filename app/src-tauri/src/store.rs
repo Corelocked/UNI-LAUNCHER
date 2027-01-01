@@ -129,17 +129,7 @@ impl StoreService {
             let appid = match steam_id(game) {
                 Some(id) => Some(id),
                 // Modpacks and Minecraft instances aren't games on Steam.
-                None if game.sources.iter().any(|s| {
-                    matches!(
-                        s.platform,
-                        ugl_core::PlatformId::Curseforge
-                            | ugl_core::PlatformId::Oneclient
-                            | ugl_core::PlatformId::Minecraft
-                    )
-                }) =>
-                {
-                    None
-                }
+                None if game.sources.iter().any(|s| s.platform.is_minecraft()) => None,
                 None if lookups < MAX_TITLE_LOOKUPS => {
                     lookups += 1;
                     self.client.find_steam_appid(&game.title).await.unwrap_or_else(|e| {

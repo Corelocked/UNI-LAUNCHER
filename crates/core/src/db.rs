@@ -204,6 +204,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE game_sources ADD COLUMN update_check_json TEXT;
     ALTER TABLE game_sources ADD COLUMN latest_version TEXT;
     "#,
+    // 10: starting games without their store's launcher: the command (JSON
+    // LaunchSpec), and the user's per-copy choice ('store' | 'direct'; NULL =
+    // follow the setting).
+    r#"
+    ALTER TABLE game_sources ADD COLUMN direct_json TEXT;
+    ALTER TABLE game_sources ADD COLUMN launch_via TEXT;
+    "#,
 ];
 
 pub fn migrations() -> Migrations<'static> {

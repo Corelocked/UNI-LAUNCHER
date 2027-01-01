@@ -4,7 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMou
 import { Portal } from "solid-js/web";
 import { api, joinArgs, splitArgs } from "../api";
 import { useClock } from "../clock";
-import { canOpenUpdate, duration, elapsed, placeholderArt, relativeTime, updateLabel } from "../format";
+import { duration, elapsed, placeholderArt, relativeTime } from "../format";
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
 import type { GameView, SourceView } from "../types";
@@ -13,6 +13,7 @@ import { TileArt, gameLine } from "./GameCard";
 import { Icon } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
 import { SavesSection } from "./SavesSection";
+import { UpdateStatus } from "./UpdateStatus";
 
 export function launchLabel(source: SourceView): string {
   const name = PLATFORMS[source.platform].name;
@@ -287,31 +288,15 @@ export function DetailPanel(props: { game: GameView }) {
                   </p>
                 </Show>
 
-                <Show when={s().update}>
-                  {(u) => (
-                    <div class="update-banner" classList={{ active: u().status === "downloading" }}>
-                      <div class="update-text">
-                        <strong>{updateLabel(u())}</strong>
-                        <Show when={u().status === "downloading" && u().total && u().downloaded != null}>
-                          <span class="update-track">
-                            <span class="update-fill" style={{ width: `${(u().downloaded! / u().total!) * 100}%` }} />
-                          </span>
-                        </Show>
-                        <span class="muted">
-                          {u().status === "downloading"
-                            ? `Downloading in ${PLATFORMS[s().platform].name}…`
-                            : s().platform === "steam"
-                              ? "Open Steam Downloads to start this update."
-                              : `Open ${PLATFORMS[s().platform].name} to start this update.`}
-                        </span>
-                      </div>
-                      <Show when={canOpenUpdate(s())}>
-                        <button class="btn" onClick={() => store.act(() => api.update(s().id))}>
-                          {u().status === "downloading" ? "View" : "Update"}
-                        </button>
-                      </Show>
-                    </div>
-                  )}
+                <Show when={s().update || store.updateJobs().has(s().id)}>
+                  <div
+                    class="update-banner"
+                    classList={{
+                      active: s().update?.status === "downloading" || store.updateJobs().get(s().id)?.phase === "downloading",
+                    }}
+                  >
+                    <UpdateStatus source={s()} title={props.game.title} />
+                  </div>
                 </Show>
 
                 <Show when={!runnable(s()) && s().can_install}>
@@ -443,8 +428,30 @@ export function DetailPanel(props: { game: GameView }) {
                   </Show>
                 </details>
 
-                <details class="launch-opts" open={!!s().exe_override || s().extra_args.length > 0}>
+                <details class="launch-opts" open={!!s().exe_override || s().extra_args.length > 0 || s().launch_direct != null}>
                   <summary>Launch options</summary>
+                  <Show when={s().can_direct && !s().exe_override}>
+                    <label>
+                      <span>Start with</span>
+                      <select
+                        class="select"
+                        value={s().launch_direct == null ? "" : s().launch_direct ? "direct" : "store"}
+                        onChange={(e) => {
+                          const v = e.currentTarget.value;
+                          void store.act(() => api.setLaunchVia(s().id, v ? v === "direct" : null));
+                        }}
+                      >
+                        <option value="">
+                          Default ({store.settings()["launch:direct"] === false ? PLATFORMS[s().platform].name : "directly"})
+                        </option>
+                        <option value="direct">Directly, without {PLATFORMS[s().platform].name}</option>
+                        <option value="store">{PLATFORMS[s().platform].name}</option>
+                      </select>
+                    </label>
+                    <p class="hint">
+                      Started directly, {PLATFORMS[s().platform].name}'s cloud saves, achievements and overlay don't run.
+                    </p>
+                  </Show>
                   <label>
                     <span>Executable override</span>
                     <div class="input-row">

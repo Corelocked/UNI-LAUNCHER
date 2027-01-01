@@ -35,6 +35,8 @@ import type {
   PlatformScan,
   Theme,
   ThemeSummary,
+  UpdateJob,
+  UpdatePlan,
   WindowEffect,
 } from "./types";
 
@@ -79,7 +81,15 @@ export const api = {
   launch: (sourceId: number, choice: SaveChoice | null = null, keepWindow = false) =>
     invoke<SaveConflict | null>("source_launch", { sourceId, choice, keepWindow }),
   uninstall: (sourceId: number) => invoke<void>("source_uninstall", { sourceId }),
+  /** Opens the game's own launcher at its update. */
   update: (sourceId: number) => invoke<void>("source_update", { sourceId }),
+  updateJobs: () => invoke<UpdateJob[]>("update_jobs"),
+  updatePlan: (sourceId: number) => invoke<UpdatePlan>("source_update_plan", { sourceId }),
+  updateStart: (sourceId: number) => invoke<void>("source_update_start", { sourceId }),
+  updatePause: (sourceId: number) => invoke<void>("source_update_pause", { sourceId }),
+  updateDiscard: (sourceId: number) => invoke<void>("source_update_discard", { sourceId }),
+  setLaunchVia: (sourceId: number, direct: boolean | null) =>
+    invoke<void>("source_set_launch_via", { sourceId, direct }),
   openFolder: (sourceId: number) => invoke<void>("source_open_folder", { sourceId }),
   setOverrides: (sourceId: number, extraArgs: string[], exeOverride: string | null) =>
     invoke<void>("source_set_overrides", { sourceId, extraArgs, exeOverride }),
@@ -153,6 +163,7 @@ export const events = {
     listen<AccountSyncReport[]>("accounts://synced", (e) => h(e.payload)),
   artworkUpdated: (h: () => void) => listen<number>("artwork://updated", () => h()),
   updatesChecked: (h: () => void) => listen("library://updates-checked", () => h()),
+  updateJobs: (h: (jobs: UpdateJob[]) => void) => listen<UpdateJob[]>("updates://jobs", (e) => h(e.payload)),
   themeChanged: (h: (t: Theme) => void) => listen<Theme>("theme://changed", (e) => h(e.payload)),
   themesListed: (h: () => void) => listen("theme://list-changed", () => h()),
   live: (h: (l: LiveSession[]) => void) => listen<LiveSession[]>("tracker://live", (e) => h(e.payload)),

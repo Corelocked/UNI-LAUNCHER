@@ -18,6 +18,7 @@ import type {
   SortKey,
   SourceView,
   StoreFeed,
+  UpdateJob,
   View,
 } from "./types";
 
@@ -97,6 +98,11 @@ export const store = createRoot(() => {
   }
   const [toasts, setToasts] = createSignal<Toast[]>([]);
   const [settingsOpen, setSettingsOpen] = createSignal<SettingsTab | null>(null);
+  /** source id -> the update this app is installing for it. */
+  const [updateJobs, setJobs] = createSignal<Map<number, UpdateJob>>(new Map());
+  function setUpdateJobs(jobs: UpdateJob[]) {
+    setJobs(new Map(jobs.map((j) => [j.source_id, j])));
+  }
   const [live, setLive] = createSignal<LiveSession[]>([]);
   /** game id -> its running session (most recent wins). */
   const playing = createMemo(() => new Map(live().map((l) => [l.game_id, l])));
@@ -422,6 +428,7 @@ export const store = createRoot(() => {
   }
 
   return {
+    updateJobs, setUpdateJobs,
     quick, setQuick, tv, setTv, tvHome, setTvHome,
     bpDevice, setBpDevice, bpOverride, bpFamily, bpDeviceLabel, cycleBpOverride,
     queue, edit, rule, setRule, presets, savePreset, applyPreset,

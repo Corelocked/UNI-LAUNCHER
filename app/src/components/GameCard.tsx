@@ -45,6 +45,12 @@ function cardHandlers(props: CardProps) {
 function CardStatusRow(props: { game: GameView }) {
   const isPlaying = () => store.playing().has(props.game.id);
   const update = () => props.game.sources.find((s) => s.update)?.update;
+  const job = () => props.game.sources.map((s) => store.updateJobs().get(s.id)).find((j) => j);
+  const updating = () => update()?.status === "downloading" || (!!job() && job()!.phase !== "paused" && job()!.phase !== "failed");
+  const progress = () => {
+    const from = job() ?? update();
+    return updating() && from?.total && from.downloaded != null ? ` ${Math.floor((from.downloaded / from.total) * 100)}%` : "";
+  };
   return (
     <Show when={isPlaying() || update() || props.game.favorite}>
       <div class="card-status-row">
@@ -55,8 +61,8 @@ function CardStatusRow(props: { game: GameView }) {
         </Show>
         <Show when={!isPlaying() && update()}>
           {(u) => (
-            <span class="card-update" classList={{ active: u().status === "downloading" }} title={updateLabel(u())}>
-              {u().status === "downloading" ? "Updating" : "Update"}
+            <span class="card-update" classList={{ active: updating() }} title={updateLabel(u())}>
+              {updating() ? `Updating${progress()}` : "Update"}
             </span>
           )}
         </Show>

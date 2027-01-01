@@ -302,6 +302,9 @@ pub async fn launch_and_maybe_hide(
 ) -> CmdResult<Option<SaveConflict>> {
     let state = app.state::<AppState>();
     let generation = state.show_generation.load(Ordering::Acquire);
+    if let Some(why) = state.update_jobs.blocked(app, source_id).await {
+        return Err(Error::Launch(why));
+    }
     match choice {
         Some(choice) => state.saves.resolve_conflict(app, source_id, choice).await?,
         None => match state.saves.before_launch(app, source_id).await {
@@ -362,7 +365,10 @@ pub async fn source_launch(
 }
 
 #[tauri::command]
-pub async fn source_uninstall(state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
+pub async fn source_uninstall(app: AppHandle, state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
+    if let Some(why) = state.update_jobs.blocked(&app, source_id).await {
+        return Err(Error::Unsupported(why));
+    }
     state.library.uninstall(source_id).await
 }
 
@@ -384,6 +390,13 @@ pub async fn source_set_overrides(
     // An executable override is also how the tracker recognizes the game.
     state.activity.retarget().await;
     Ok(())
+}
+
+/// Start this copy without its store's launcher (`true`), through it
+/// (`false`), or as the setting says (`null`).
+#[tauri::command]
+pub async fn source_set_launch_via(state: State<'_, AppState>, source_id: i64, direct: Option<bool>) -> CmdResult<()> {
+    state.library.set_launch_via(source_id, direct).await
 }
 
 // ---------- collections ----------
@@ -508,6 +521,7 @@ pub async fn setting_set(
         || key == setting_keys::STORE_AUTO_REFRESH
         || key == setting_keys::STORE_COUNTRY
         || key == setting_keys::LIBRARY_AUTO_SYNC
+        || key == setting_keys::LAUNCH_DIRECT
         || key.starts_with("layout:")
         || key.starts_with("ui:")
         || activity;
@@ -890,8 +904,8 @@ pub fn store_open(app: AppHandle, link: ugl_store::StoreLink, browser: bool) -> 
     Ok(())
 }
 
-/// Where a game update is handled. Updates always run in the game's own
-/// launcher; this opens the right place there.
+/// Open the game's own launcher where its update is handled (for games
+/// `update_jobs` can't update).
 #[tauri::command]
 pub async fn source_update(state: State<'_, AppState>, source_id: i64) -> CmdResult<()> {
     let games = state.library.list().await?;

@@ -141,7 +141,7 @@ impl Library {
             .collect();
 
         let mut report = Vec::with_capacity(handles.len());
-        let mut found: Vec<(PlatformId, Vec<DiscoveredGame>)> = Vec::new();
+        let mut found: Vec<(PlatformId, Vec<DiscoveredGame>, Option<Vec<DiscoveredGame>>)> = Vec::new();
         for (platform, handle) in handles {
             let outcome = handle.await.map_err(|e| Error::Task(e.to_string())).and_then(|r| r);
             match outcome {
@@ -156,7 +156,7 @@ impl Library {
                         error: None,
                         warnings: discovery.warnings,
                     });
-                    found.push((platform, discovery.games));
+                    found.push((platform, discovery.games, discovery.owned));
                 }
                 Err(e) => {
                     // A failed scan leaves that platform's rows untouched: we don't
@@ -176,8 +176,11 @@ impl Library {
         self.with_db(move |conn| {
             let tx = conn.transaction()?;
             let now = unix_now();
-            for (platform, games) in &found {
+            for (platform, games, owned) in &found {
                 reconcile::installed(&tx, *platform, games, now)?;
+                if let Some(owned) = owned {
+                    reconcile::owned(&tx, *platform, owned, now)?;
+                }
             }
             tx.commit()?;
             Ok(())

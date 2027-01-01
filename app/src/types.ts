@@ -8,6 +8,13 @@ export type PlatformId =
   | "minecraft"
   | "curseforge"
   | "oneclient"
+  | "modrinth"
+  | "prism"
+  | "multimc"
+  | "atlauncher"
+  | "gdlauncher"
+  | "ftb"
+  | "technic"
   | "gog"
   | "ea"
   | "ubisoft"
@@ -63,6 +70,10 @@ export interface SourceView {
   can_install: boolean;
   can_uninstall: boolean;
   accepts_args: boolean;
+  /** Can start without its store's launcher. */
+  can_direct: boolean;
+  /** The user's choice for this copy; null follows the "launch:direct" setting. */
+  launch_direct: boolean | null;
   extra_args: string[];
   exe_override: string | null;
   last_played: number | null;
@@ -83,6 +94,30 @@ export interface UpdateState {
   version?: string;
   /** Present when the launcher can be opened at this update (the Update button works). */
   open?: unknown;
+  /** This app can download and install the update itself. */
+  in_app?: boolean;
+}
+
+/** A game update this app is installing (updates://jobs). */
+export interface UpdateJob {
+  source_id: number;
+  title: string;
+  phase: "preparing" | "downloading" | "waiting_for_game" | "installing" | "paused" | "failed";
+  version: string | null;
+  downloaded: number;
+  total: number;
+  /** Bytes per second. */
+  speed: number;
+  error: string | null;
+}
+
+export interface UpdatePlan {
+  from: string;
+  to: string;
+  download_bytes: number;
+  disk_bytes: number;
+  /** An interrupted install only has to be finished. */
+  finish_only: boolean;
 }
 
 export interface GameView {

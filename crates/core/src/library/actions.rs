@@ -4,6 +4,22 @@ use crate::{Error, LaunchSpec, Result, launch};
 use rusqlite::{OptionalExtension, params};
 use std::path::PathBuf;
 
+/// The command an installed copy starts with: the game itself when that is
+/// possible and wanted, else whatever its store's launcher needs.
+pub(crate) fn effective_launch(
+    launch_json: &str,
+    direct_json: Option<&str>,
+    via: Option<&str>,
+    by_default: bool,
+) -> Result<LaunchSpec> {
+    let direct = match via {
+        Some(v) => v == "direct",
+        None => by_default,
+    };
+    let json = direct_json.filter(|_| direct).unwrap_or(launch_json);
+    Ok(serde_json::from_str(json)?)
+}
+
 impl Library {
     /// Start a source. Not-installed copies run their store's install flow instead.
     pub async fn launch(&self, source_id: i64) -> Result<()> {
@@ -11,7 +27,7 @@ impl Library {
             .with_db(move |conn| {
                 let row = conn
                     .query_row(
-                        "SELECT launch_json, extra_args_json, exe_override, installed, install_json
+                        "SELECT launch_json, extra_args_json, exe_override, installed, install_json, direct_json, launch_via
                          FROM game_sources WHERE id = ?1",
                         [source_id],
                         |r| {
@@ -21,12 +37,14 @@ impl Library {
                                 r.get::<_, Option<String>>(2)?,
                                 r.get::<_, bool>(3)?,
                                 r.get::<_, Option<String>>(4)?,
+                                r.get::<_, Option<String>>(5)?,
+                                r.get::<_, Option<String>>(6)?,
                             ))
                         },
                     )
                     .optional()?
                     .ok_or_else(|| Error::NotFound(format!("source {source_id}")))?;
-                let (launch_json, args_json, exe_override, installed, install_json) = row;
+                let (launch_json, args_json, exe_override, installed, install_json, direct_json, via) = row;
                 let extra: Vec<String> = args_json.map(|j| serde_json::from_str(&j)).transpose()?.unwrap_or_default();
                 let spec = match (exe_override, installed) {
                     (Some(exe), _) => {
@@ -34,7 +52,11 @@ impl Library {
                         let cwd = program.parent().map(PathBuf::from);
                         LaunchSpec::Exec { program, args: extra, cwd }
                     }
-                    (None, true) => serde_json::from_str::<LaunchSpec>(&launch_json)?.with_extra_args(&extra),
+                    (None, true) => {
+                        let by_default = super::settings::direct_by_default(conn)?;
+                        effective_launch(&launch_json, direct_json.as_deref(), via.as_deref(), by_default)?
+                            .with_extra_args(&extra)
+                    }
                     (None, false) => {
                         let json = install_json.ok_or_else(|| Error::Launch("this copy is not installed".into()))?;
                         return Ok((serde_json::from_str::<LaunchSpec>(&json)?, false));
@@ -81,6 +103,19 @@ impl Library {
             })
             .await?;
         launch::open_folder(&PathBuf::from(dir))
+    }
+
+    /// How one copy starts: `Some(true)` = without its store's launcher,
+    /// `Some(false)` = through it, `None` = follow the setting.
+    pub async fn set_launch_via(&self, source_id: i64, direct: Option<bool>) -> Result<()> {
+        self.with_db(move |conn| {
+            let via = direct.map(|d| if d { "direct" } else { "store" });
+            match conn.execute("UPDATE game_sources SET launch_via = ?1 WHERE id = ?2", params![via, source_id])? {
+                0 => Err(Error::NotFound(format!("source {source_id}"))),
+                _ => Ok(()),
+            }
+        })
+        .await
     }
 
     pub async fn set_overrides(

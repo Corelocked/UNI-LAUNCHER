@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 ugl-core.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true

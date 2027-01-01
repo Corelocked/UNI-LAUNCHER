@@ -6,7 +6,8 @@
 //!   has no supported command to start a specific profile, so launching opens it.
 //! * **Bedrock** ("Minecraft for Windows"): the packaged app, activated by AUMID.
 //!
-//! Third-party launchers have their own connectors (CurseForge, OneClient).
+//! Third-party launchers have their own connectors (CurseForge, OneClient,
+//! Modrinth App, Prism Launcher and more).
 
 use serde::Deserialize;
 use std::collections::HashMap;

@@ -1,13 +1,14 @@
 import { ask } from "../dialogs";
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
 import { api } from "../api";
-import { bytes, canOpenUpdate, placeholderArt, relativeTime, updateLabel } from "../format";
+import { bytes, placeholderArt, relativeTime } from "../format";
 import { PLATFORMS } from "../platforms";
 import { store } from "../store";
 import type { GameView, PlatformId, SourceView } from "../types";
 import { TileArt } from "./GameCard";
 import { Icon } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
+import { UpdateStatus } from "./UpdateStatus";
 
 type SortMode = "size" | "date" | "title";
 
@@ -47,7 +48,7 @@ export function StorageView() {
       .flatMap((g) => g.sources.filter((s) => s.installed).map((s) => ({ game: g, source: s }))),
   );
 
-  const updates = createMemo(() => copies().filter((row) => row.source.update));
+  const updates = createMemo(() => copies().filter((row) => row.source.update || store.updateJobs().has(row.source.id)));
 
   const drives = createMemo(() => {
     const rawEntries = Object.entries(data()?.drives ?? {});
@@ -273,13 +274,10 @@ export function StorageView() {
             <div class="storage-updates">
               <For each={updates()}>
                 {({ game, source }) => {
-                  const u = () => source.update!;
-                  const pct = () =>
-                    u().status === "downloading" && u().total && u().downloaded != null
-                      ? Math.min(100, (u().downloaded! / u().total!) * 100)
-                      : null;
+                  const active = () =>
+                    source.update?.status === "downloading" || store.updateJobs().get(source.id)?.phase === "downloading";
                   return (
-                    <div class="storage-update-row" classList={{ active: u().status === "downloading" }}>
+                    <div class="storage-update-row" classList={{ active: active() }}>
                       <span class="storage-thumb" style={{ background: placeholderArt(game.title) }}>
                         <TileArt game={game} />
                       </span>
@@ -296,21 +294,10 @@ export function StorageView() {
                           </button>
                           <PlatformBadge platform={source.platform} size="sm" />
                         </div>
-                        <span class="muted storage-update-status">{updateLabel(u())}</span>
-                        <Show when={pct() != null}>
-                          <span class="update-track">
-                            <span class="update-fill" style={{ width: `${pct()}%` }} />
-                          </span>
-                        </Show>
+                        <div class="storage-update-status">
+                          <UpdateStatus source={source} title={game.title} />
+                        </div>
                       </div>
-                      <Show when={canOpenUpdate(source)}>
-                        <button
-                          class={u().status === "downloading" ? "btn" : "btn btn-primary"}
-                          onClick={() => store.act(() => api.update(source.id))}
-                        >
-                          {u().status === "downloading" ? `View in ${PLATFORMS[source.platform].name}` : "Update"}
-                        </button>
-                      </Show>
                     </div>
                   );
                 }}

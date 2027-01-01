@@ -1,4 +1,5 @@
 use super::Library;
+use super::actions::effective_launch;
 use crate::{ArtKind, LaunchSpec, PlatformId, Result, UpdateCheck, UpdateState, UpdateStatus, search};
 use rusqlite::Connection;
 use serde::Serialize;
@@ -64,6 +65,10 @@ pub struct SourceView {
     pub can_install: bool,
     pub can_uninstall: bool,
     pub accepts_args: bool,
+    /// This copy can start without its store's launcher.
+    pub can_direct: bool,
+    /// The user's choice for this copy; `None` follows the setting.
+    pub launch_direct: Option<bool>,
     pub extra_args: Vec<String>,
     pub exe_override: Option<String>,
     pub last_played: Option<i64>,
@@ -160,12 +165,13 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
         art.insert((r.get(0)?, r.get(1)?), ArtImage { path: r.get(2)?, version: r.get(3)? });
     }
 
+    let direct_by_default = super::settings::direct_by_default(conn)?;
     let totals = super::sessions::session_totals(conn)?;
     let mut stmt = conn.prepare(
         "SELECT id, game_id, platform, title, subtitle, installed, owned, install_dir, launch_json,
                 uninstall_json IS NOT NULL, install_json IS NOT NULL, extra_args_json, exe_override,
                 last_played, launched_at, playtime_secs, update_json, platform_game_id, access, installed_at,
-                update_check_json, latest_version
+                update_check_json, latest_version, direct_json, launch_via
          FROM game_sources
          WHERE installed = 1 OR owned = 1 OR platform = 'manual' OR access IS NOT NULL
          ORDER BY installed DESC, (exe_override IS NOT NULL AND installed = 0) DESC, (id IS (SELECT preferred_source FROM games WHERE games.id = game_sources.game_id)) DESC,
@@ -178,7 +184,10 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
             continue;
         };
         let platform: PlatformId = r.get::<_, String>(2)?.parse()?;
-        let launch: LaunchSpec = serde_json::from_str(&r.get::<_, String>(8)?)?;
+        let direct_json: Option<String> = r.get(22)?;
+        let via: Option<String> = r.get(23)?;
+        let launch: LaunchSpec =
+            effective_launch(&r.get::<_, String>(8)?, direct_json.as_deref(), via.as_deref(), direct_by_default)?;
         let extra_args: Vec<String> =
             r.get::<_, Option<String>>(11)?.map(|j| serde_json::from_str(&j)).transpose()?.unwrap_or_default();
         let source_id: i64 = r.get(0)?;
@@ -208,6 +217,8 @@ pub(crate) fn load_views(conn: &Connection) -> Result<Vec<GameView>> {
             can_install: !playable && r.get::<_, bool>(10)?,
             can_uninstall: installed && r.get::<_, bool>(9)?,
             accepts_args: launch.accepts_extra_args(),
+            can_direct: installed && direct_json.is_some(),
+            launch_direct: via.map(|v| v == "direct"),
             extra_args,
             exe_override,
             last_played,
@@ -279,6 +290,7 @@ fn effective_update(
         let (check, latest) = (check?, latest?);
         crate::is_newer_version(&latest, &check.installed_version).then(|| UpdateState {
             version: Some(latest),
+            in_app: check.feed.in_app(),
             open: check.open,
             ..UpdateState::new(UpdateStatus::Available)
         })

@@ -10,7 +10,12 @@
 //! /command=runGame /gameId=<id> /path=<dir>`, the command Galaxy's own desktop
 //! shortcuts use, so cloud saves and Galaxy's overlay keep working); otherwise
 //! the game's registered executable directly, which is how DRM-free GOG games
-//! are meant to be started.
+//! are meant to be started. With Galaxy installed that direct start is offered
+//! too (`DiscoveredGame::direct`); Galaxy's cloud saves don't run then.
+//!
+//! Owned games come from Galaxy's own local database (see [`galaxy`]).
+
+mod galaxy;
 
 use std::path::{Path, PathBuf};
 use ugl_core::connector::{Capabilities, ClientApp, Discovery, LaunchGranularity, PlatformConnector, Support};
@@ -23,6 +28,8 @@ pub struct GogConnector {
     pub entries: Option<Vec<GogEntry>>,
     /// Override for the Galaxy client executable (tests); `Some(None)` = no Galaxy.
     pub galaxy: Option<Option<PathBuf>>,
+    /// Override for Galaxy's database (tests).
+    pub galaxy_db: Option<PathBuf>,
 }
 
 /// One `GOG.com\Games\<id>` registry key.
@@ -66,6 +73,15 @@ impl PlatformConnector for GogConnector {
             }
         }
         discovery.games.sort_by(|a, b| a.title.cmp(&b.title));
+        // Without Galaxy, its links (install, store page) have no handler.
+        if galaxy.is_some()
+            && let Some(db) = self.galaxy_db.clone().or_else(galaxy::default_db).filter(|p| p.is_file())
+        {
+            match galaxy::read_owned(&db) {
+                Ok(owned) => discovery.owned = Some(owned),
+                Err(e) => discovery.warnings.push(format!("{}: {e}", db.display())),
+            }
+        }
         Ok(discovery)
     }
 }
@@ -92,7 +108,12 @@ fn entry_game(entry: &GogEntry, galaxy: Option<&Path>) -> Option<DiscoveredGame>
         .or_else(|| install.file_name().map(|n| n.to_string_lossy().into_owned()))?;
 
     let exe = entry.exe.clone().filter(|e| e.is_file());
-    let launch = match (galaxy, &exe) {
+    let direct = exe.map(|exe| LaunchSpec::Exec {
+        program: exe,
+        args: entry.launch_param.as_deref().map(split_command_line).unwrap_or_default(),
+        cwd: entry.working_dir.clone().filter(|d| d.is_dir()),
+    });
+    let launch = match (galaxy, &direct) {
         (Some(client), _) => LaunchSpec::exec(
             client,
             [
@@ -101,16 +122,13 @@ fn entry_game(entry: &GogEntry, galaxy: Option<&Path>) -> Option<DiscoveredGame>
                 format!("/path={}", install.display()),
             ],
         ),
-        (None, Some(exe)) => LaunchSpec::Exec {
-            program: exe.clone(),
-            args: entry.launch_param.as_deref().map(split_command_line).unwrap_or_default(),
-            cwd: entry.working_dir.clone().filter(|d| d.is_dir()),
-        },
+        (None, Some(direct)) => direct.clone(),
         // Registered, but neither Galaxy nor the executable is there to start it.
         (None, None) => return None,
     };
 
     let mut game = DiscoveredGame::new(entry.game_id.clone(), title, launch);
+    game.direct = direct.filter(|_| galaxy.is_some());
     game.install_dir = Some(install);
     game.uninstall = entry
         .uninstall_command
@@ -224,6 +242,8 @@ mod tests {
         let Some(LaunchSpec::Exec { program, args, .. }) = &direct.uninstall else { panic!() };
         assert!(program.ends_with("unins000.exe") && args.is_empty());
 
+        assert_eq!(via_galaxy.direct.as_ref(), Some(&direct.launch));
+        assert_eq!(direct.direct, None);
         assert!(dlc.is_none());
     }
 }
