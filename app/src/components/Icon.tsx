@@ -16,6 +16,7 @@ const PATHS = {
   star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9Z",
   play: "M8 5.5v13l10.5-6.5Z",
   close: "M6 6l12 12M18 6L6 18",
+  desktop: "M3 4h18v13H3zM3 13h18M9 21h6M12 17v4",
   minimize: "M5 12h14",
   maximize: "M5 5h14v14H5z",
   restore: "M8 8h11v11H8zM5 16V5h11",

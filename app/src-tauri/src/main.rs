@@ -11,6 +11,7 @@ mod saves;
 mod services;
 mod store;
 mod sync;
+mod taskbar;
 mod theme;
 mod tray;
 mod update_jobs;
@@ -142,6 +143,9 @@ fn main() {
         )
         .init();
 
+    if taskbar::from_installer() {
+        return;
+    }
     let mut context = tauri::generate_context!();
     if std::env::args_os().any(|arg| arg == "--tray") {
         context.config_mut().app.windows[0].create = false;
@@ -252,6 +256,8 @@ fn main() {
             desktop::startup_mode,
             desktop::shortcut_set,
             desktop::storage_report,
+            taskbar::taskbar_state,
+            taskbar::taskbar_do,
             commands::library_backup,
             commands::library_restore,
             commands::game_edit,

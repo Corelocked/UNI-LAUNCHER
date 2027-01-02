@@ -12,6 +12,7 @@ import { Icon, type IconName } from "./Icon";
 import { PlatformBadge } from "./PlatformBadge";
 import { RegionSelect, StoreToggles } from "./StorePreferences";
 import { SavesTab } from "./SavesSettings";
+import { TaskbarTab } from "./TaskbarSettings";
 
 function DesktopSettings() {
   let shortcut!: HTMLSelectElement;
@@ -236,6 +237,7 @@ function StoreTab() {
 
 const TABS: { id: SettingsTab; label: string; icon: IconName; keywords: string }[] = [
   { id: "general", label: "General", icon: "settings", keywords: "startup windows open page tray quick launch shortcut close minimize updates version about" },
+  { id: "taskbar", label: "Taskbar", icon: "desktop", keywords: "smooth start menu pill spotify discord downloads torrents battery batteries video wallpaper windows settings desktop shell winrust" },
   { id: "library", label: "Library", icon: "library", keywords: "games filters installed sort layout density sync art covers steamgriddb backup export restore home shelf play next" },
   { id: "accounts", label: "Accounts", icon: "user", keywords: "steam epic link sign in sync" },
   { id: "appearance", label: "Appearance", icon: "palette", keywords: "theme color background font window effects import" },
@@ -333,6 +335,7 @@ export function SettingsDialog(props: { initialTab: SettingsTab }) {
           <div class="settings-body" ref={body} role="tabpanel" aria-label={activeTab().label}>
             <Switch>
               <Match when={tab() === "general"}><GeneralTab /></Match>
+              <Match when={tab() === "taskbar"}><TaskbarTab /></Match>
               <Match when={tab() === "controller"}><ControllerTab /></Match>
               <Match when={tab() === "store"}><StoreTab /></Match>
               <Match when={tab() === "accounts"}>

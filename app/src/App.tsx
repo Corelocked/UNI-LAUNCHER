@@ -17,6 +17,7 @@ import { PLATFORMS } from "./platforms";
 import { store } from "./store";
 import { applyTheme } from "./theme";
 import type { GameView } from "./types";
+import { offerTaskbar } from "./components/TaskbarSettings";
 import { updates } from "./updates";
 
 export function App() {
@@ -99,6 +100,7 @@ export function App() {
         if (!store.quick() && !store.conflict() && !store.settingsOpen() && store.page() === "home") {
           store.openStartPage();
         }
+        if (!store.quick() && !store.conflict() && !store.tv()) void offerTaskbar().catch(report);
       } catch (e) {
         store.toast(String(e), "error");
       } finally {

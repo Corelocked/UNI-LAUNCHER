@@ -5,6 +5,8 @@ app/dist/
 app/test-results/
 app/playwright-report/
 app/src-tauri/gen/
+# Fetched by app/scripts/fetch-smooth.mjs
+app/src-tauri/taskbar/smooth-setup.exe*
 
 # Local data and previews
 *.sqlite3*

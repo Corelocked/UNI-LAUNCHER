@@ -38,6 +38,13 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
   - **File pickers:** choosing a file (custom artwork from disk, an executable to add) still opens the standard Windows dialog, which needs a mouse or keyboard. For Add game and launch options, you can type the path with the on-screen keyboard instead.
 - **Library migration.** Export and restore a `.unilib` file in **Settings → Library**. It includes collections, preferred copies, progress, smart filters, custom artwork and completed sessions. Restore merges by store ID and rescans local installs. Relink manual executables and accounts on the destination PC. Game saves have their own backups.
 
+### Taskbar
+- **A new taskbar and Start menu come with the installer.** It asks once whether to set them up; who already has Uni Launcher is asked after the update. **Settings → Taskbar** has a switch for it: off, you have the Windows taskbar back and only the launcher, also after a restart.
+- **In the bar:** your apps, a pill for music and messages, Spotify (needs Premium), who is in your Discord call, AI limits, GitHub activity and the batteries of wireless devices.
+- **Downloads and torrents** that go on with the browser closed, and **floating videos** from windows behind others.
+- **Windows settings:** display, sound, network, storage, security, app updates, wallpapers, and borderless or scaled games.
+- The taskbar is [Smooth](https://github.com/Corelocked/smooth), which keeps itself up to date. If you already have it, Uni Launcher takes it over with all its settings; from then on it shows as a part of Uni Launcher and not as an app of its own, and uninstalling Uni Launcher offers to remove it too. Its [README](https://github.com/Corelocked/smooth#readme) describes everything it does. Needs Windows 11.
+
 ### Artwork
 - Landscape key art, covers and logos fetched automatically and cached as optimized WebP.
 - Minecraft modpacks use the pack's own art. Plain versions use the same art as OneClient (read from OneClient's local cache).
@@ -114,7 +121,7 @@ Built with Rust and [Tauri 2](https://tauri.app) · Windows first
 
 **Updates are automatic:** when a new version is released, the launcher shows an **Update** button in the title bar (or use **Settings → General → Check for updates**). Updates are verified against the project's signing key before they install.
 
-Requires Windows 10 or 11 (64-bit). The installer sets up Microsoft Edge WebView2 if it's missing (it's built into Windows 11).
+Requires Windows 10 or 11 (64-bit); the taskbar needs Windows 11. The installer sets up Microsoft Edge WebView2 if it's missing (it's built into Windows 11).
 
 **First steps:** your installed games appear right away. To see owned-but-not-installed Steam games, open **Accounts** (the person icon) and link Steam with a [Steam Web API key](https://steamcommunity.com/dev/apikey).
 
@@ -131,6 +138,8 @@ npm install
 npx tauri dev     # run in development with hot reload
 npx tauri build   # release build + installer
 ```
+
+Both first fetch the Smooth setup file named in `app/src-tauri/taskbar/smooth.json` and check its hash. To ship a newer one, change the version, address, size and hash there.
 
 The installer is written to `target/release/bundle/nsis/`.
 
@@ -207,3 +216,5 @@ Uni Launcher is an independent project and is not affiliated with or endorsed by
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE), at your option.
+
+The installer also carries Smooth, a separate program under [GPL-3.0](app/src-tauri/taskbar/LICENSE-Smooth.txt). Its source code is at [Corelocked/smooth](https://github.com/Corelocked/smooth).

@@ -476,8 +476,14 @@ pub fn epic_login_url() -> String {
 /// sites the UI legitimately links to.
 #[tauri::command]
 pub fn open_external(url: String) -> CmdResult<()> {
-    const ALLOWED: &[&str] =
-        &["steamcommunity.com", "store.steampowered.com", "www.epicgames.com", "www.steamgriddb.com", "discord.com"];
+    const ALLOWED: &[&str] = &[
+        "steamcommunity.com",
+        "store.steampowered.com",
+        "www.epicgames.com",
+        "www.steamgriddb.com",
+        "discord.com",
+        "github.com",
+    ];
     let parsed = url::Url::parse(&url).map_err(|e| Error::parse("url", e))?;
     let host_ok = parsed.host_str().is_some_and(|h| ALLOWED.contains(&h));
     if parsed.scheme() != "https" || !host_ok {

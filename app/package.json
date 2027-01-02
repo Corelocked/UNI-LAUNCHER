@@ -1,11 +1,11 @@
 {
   "name": "ugl-ui",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/fetch-smooth.mjs && vite",
+    "build": "node scripts/fetch-smooth.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test:ui": "npm run build && playwright test tests/launcher.spec.mjs",
     "tauri": "tauri"

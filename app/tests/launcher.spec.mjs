@@ -58,6 +58,18 @@ test.beforeEach(async ({ page }) => {
           settings[args.key] = args.value;
           localStorage.setItem("settings", JSON.stringify(settings));
         }
+        if (command.startsWith("taskbar_")) {
+          const bar = window.taskbar ??= JSON.parse(localStorage.getItem("taskbar")) ?? { installed: null, bundled: "0.7.2-15", running: false, startup: false, offered: true };
+          const action = args?.action;
+          if (action) window.calls.push([command, action]);
+          if (action && action === window.failTaskbar) throw "The taskbar is still running";
+          if (action === "offered") bar.offered = true;
+          if (action === "install") Object.assign(bar, { installed: bar.bundled, running: true, startup: true });
+          if (action === "remove") Object.assign(bar, { installed: null, running: false, startup: false });
+          if (action === "start" || action === "stop") bar.running = bar.startup = action === "start";
+          if (action?.startsWith("startup_")) bar.startup = action === "startup_on";
+          return structuredClone(bar);
+        }
         if (command === "take_quick") return localStorage.getItem("quick") === "true";
         if (command === "source_launch") window.launches.push(args);
         if (command === "library_search") {
@@ -220,4 +232,50 @@ test("a game updates in place with progress, pause and resume", async ({ page })
   await expect.poll(() => page.evaluate(() => window.calls.at(-1))).toEqual(
     ["source_set_launch_via", { sourceId: 2, direct: false }],
   );
+});
+
+test("the taskbar is set up, switched off and removed in settings", async ({ page }) => {
+  await openSettings(page);
+  await selectTab(page, "Taskbar");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const use = dialog.getByLabel("Use the Uni Launcher taskbar");
+  await expect(use).not.toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Remove…" })).toHaveCount(0);
+  await use.click();
+  await expect(use).toBeChecked();
+  await expect(dialog.getByLabel("Start it with Windows")).toBeChecked();
+  await expect(dialog.getByRole("button", { name: /^Update to/ })).toHaveCount(0);
+  await use.click();
+  await expect(use).not.toBeChecked();
+  await expect(dialog.getByText("also after a restart")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Open taskbar settings" })).toBeDisabled();
+  await use.click();
+  await expect(use).toBeChecked();
+  await page.evaluate(() => { window.failTaskbar = "stop"; });
+  await use.click();
+  await expect(page.getByText("The taskbar is still running")).toBeVisible();
+  await expect(use).toBeChecked();
+  await dialog.getByRole("button", { name: "Remove…" }).click();
+  await expect(use).not.toBeChecked();
+  await expect(use).toBeEnabled();
+  expect(await page.evaluate(() => window.calls.map(c => c[1]))).toEqual(["install", "stop", "start", "stop", "remove"]);
+});
+
+test("the taskbar is offered once to those who had the launcher before", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem("taskbar", JSON.stringify(
+    { installed: null, bundled: "0.7.2-15", running: false, startup: false, offered: false })));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.calls)).toEqual([["taskbar_do", "offered"], ["taskbar_do", "install"]]);
+  expect(await page.evaluate(() => window.question)).toContain("its own taskbar");
+});
+
+test("only an older taskbar can be updated from here", async ({ page }) => {
+  for (const [installed, count] of [["0.7.2-9", 1], ["0.7.2-15", 0], ["0.7.3", 0]]) {
+    await page.evaluate(v => { window.taskbar = { installed: v, bundled: "0.7.2-15", running: true, startup: true, offered: true }; }, installed);
+    await openSettings(page);
+    await selectTab(page, "Taskbar");
+    await expect(page.getByText("Version " + installed)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Update to 0.7.2-15" })).toHaveCount(count);
+    await page.keyboard.press("Escape");
+  }
 });

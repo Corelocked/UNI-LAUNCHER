@@ -276,7 +276,17 @@ export interface ThemeSummary {
 
 // ---------- UI ----------
 
-export type SettingsTab = "general" | "accounts" | "appearance" | "activity" | "saves" | "library" | "controller" | "store";
+export type SettingsTab = "general" | "accounts" | "appearance" | "activity" | "saves" | "library" | "controller" | "store" | "taskbar";
+
+/** The taskbar that comes along (Smooth), as it is on this PC. */
+export interface TaskbarState {
+  installed: string | null;
+  bundled: string | null;
+  running: boolean;
+  startup: boolean;
+  offered: boolean;
+}
+export type TaskbarAction = "install" | "start" | "stop" | "settings" | "remove" | "startup_on" | "startup_off" | "offered";
 export type SortKey = "recent" | "playtime" | "az";
 /** Library tab: "all" | "favorites" | "hidden" | "collection:<id>" */
 export type View = string;
